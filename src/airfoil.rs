@@ -697,11 +697,10 @@ impl CubicSpline1D {
         }
         let a = (x[idx + 1] - t) / h;
         let b = (t - x[idx]) / h;
-        // Use piecewise-linear interpolation with lightly damped cubic curvature so sharp flap hinges
-        // or coarse segments never suffer from spline overshoot:
+        // Full cubic: damping the curvature term would leave kinks at every input point,
+        // whose velocity spikes trigger early transition on coarse coordinate files
         a * self.y[idx]
             + b * self.y[idx + 1]
-            + 0.25 * ((a.powi(3) - a) * self.m[idx] + (b.powi(3) - b) * self.m[idx + 1]) * (h * h)
-                / 6.0
+            + ((a.powi(3) - a) * self.m[idx] + (b.powi(3) - b) * self.m[idx + 1]) * (h * h) / 6.0
     }
 }
