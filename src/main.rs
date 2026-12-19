@@ -1,0 +1,462 @@
+// SPDX-License-Identifier: MIT OR Apache-2.0
+
+//! Command-line interface for `rustfoil`.
+
+use clap::{Parser, Subcommand, ValueEnum};
+use rustfoil::{
+    Airfoil, FlapSpec, OperatingConditions, PanelSolver, Polar, PolarType, Result, SolverMode,
+    builtin_airfoil, twelve_benchmark_airfoils,
+};
+use std::fs;
+use std::path::PathBuf;
+
+#[derive(Parser, Debug)]
+#[command(
+    name = "rustfoil",
+    version,
+    about = "Clean-room airfoil polar & control-surface calculator (Eppler/XFOIL hybrid in Rust)"
+)]
+struct Cli {
+    #[command(subcommand)]
+    command: Commands,
+}
+
+#[derive(Clone, Copy, Debug, ValueEnum)]
+enum CliSolverMode {
+    /// Coupled Eppler/XFOIL viscous-inviscid interaction (default)
+    Hybrid,
+    /// Fast one-way Eppler integral boundary layer
+    Eppler,
+    /// Pure inviscid linear-vortex panel method
+    Inviscid,
+}
+
+impl From<CliSolverMode> for SolverMode {
+    fn from(v: CliSolverMode) -> Self {
+        match v {
+            CliSolverMode::Hybrid => SolverMode::HybridCoupled,
+            CliSolverMode::Eppler => SolverMode::EpplerDirect,
+            CliSolverMode::Inviscid => SolverMode::Inviscid,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, ValueEnum)]
+enum CliFormat {
+    Xfoil,
+    Csv,
+    Json,
+}
+
+#[derive(Subcommand, Debug)]
+enum Commands {
+    /// Compute an angle-of-attack (alpha) or lift-coefficient (Cl) polar
+    Polar {
+        /// NACA 4/5-digit code (e.g. "2412", "0012", "23012")
+        #[arg(long, conflicts_with = "dat")]
+        naca: Option<String>,
+
+        /// Path to a Selig or Lednicer .dat coordinate file
+        #[arg(long)]
+        dat: Option<PathBuf>,
+
+        /// Number of surface panels for cosine repaneling
+        #[arg(long, default_value_t = 160)]
+        panels: usize,
+
+        /// Reynolds number (Re for Type 1, Re*sqrt(Cl) for Type 2, Re*Cl for Type 3)
+        #[arg(short, long, default_value_t = 1_000_000.0)]
+        re: f64,
+
+        /// Freestream Mach number (Karman-Tsien correction)
+        #[arg(short, long, default_value_t = 0.0)]
+        mach: f64,
+
+        /// Critical e^N amplification factor Ncrit
+        #[arg(long, default_value_t = 9.0)]
+        ncrit: f64,
+
+        /// Forced transition x/c on upper surface (1.0 = free)
+        #[arg(long, default_value_t = 1.0)]
+        xtr_top: f64,
+
+        /// Forced transition x/c on lower surface (1.0 = free)
+        #[arg(long, default_value_t = 1.0)]
+        xtr_bot: f64,
+
+        /// Polar type: 1 (Re const), 2 (Re*sqrt(Cl) const), 3 (Re*Cl const)
+        #[arg(long, default_value_t = 1)]
+        polar_type: u8,
+
+        /// Solver coupling mode
+        #[arg(long, value_enum, default_value_t = CliSolverMode::Hybrid)]
+        mode: CliSolverMode,
+
+        /// Start angle of attack [deg]
+        #[arg(long, default_value_t = -4.0, allow_hyphen_values = true)]
+        alpha_start: f64,
+
+        /// End angle of attack [deg]
+        #[arg(long, default_value_t = 12.0, allow_hyphen_values = true)]
+        alpha_end: f64,
+
+        /// Angle of attack step [deg]
+        #[arg(long, default_value_t = 1.0)]
+        alpha_step: f64,
+
+        /// Trailing-edge flap deflection angle [deg] (positive = downward)
+        #[arg(long, allow_hyphen_values = true)]
+        flap_deg: Option<f64>,
+
+        /// Flap hinge chordwise position x/c
+        #[arg(long, default_value_t = 0.75)]
+        hinge_x: f64,
+
+        /// Flap hinge vertical relative position y/t (0=bottom, 0.5=mid, 1=top)
+        #[arg(long, default_value_t = 0.5)]
+        hinge_y: f64,
+
+        /// Output format (xfoil, csv, json)
+        #[arg(short, long, value_enum, default_value_t = CliFormat::Xfoil)]
+        format: CliFormat,
+
+        /// Optional file path to save the polar output
+        #[arg(short, long)]
+        output: Option<PathBuf>,
+    },
+
+    /// Analyze a single operating point (alpha or Cl) and optionally export Cp(x) & boundary layer data
+    Point {
+        /// NACA 4/5-digit code
+        #[arg(long, conflicts_with = "dat")]
+        naca: Option<String>,
+
+        /// Path to a .dat airfoil file
+        #[arg(long)]
+        dat: Option<PathBuf>,
+
+        /// Number of panels
+        #[arg(long, default_value_t = 160)]
+        panels: usize,
+
+        /// Angle of attack [deg]
+        #[arg(short, long, default_value_t = 2.0, allow_hyphen_values = true)]
+        alpha: f64,
+
+        /// Reynolds number
+        #[arg(short, long, default_value_t = 1_000_000.0)]
+        re: f64,
+
+        /// Mach number
+        #[arg(short, long, default_value_t = 0.0)]
+        mach: f64,
+
+        /// Critical amplification factor Ncrit
+        #[arg(long, default_value_t = 9.0)]
+        ncrit: f64,
+
+        /// Flap deflection [deg] (positive = downward)
+        #[arg(long, allow_hyphen_values = true)]
+        flap_deg: Option<f64>,
+
+        /// Flap hinge x/c
+        #[arg(long, default_value_t = 0.75)]
+        hinge_x: f64,
+
+        /// Export full station-by-station Cp & boundary layer JSON to file
+        #[arg(short, long)]
+        output: Option<PathBuf>,
+    },
+
+    /// Generate a NACA airfoil or deflect a flap and export coordinates as a Selig .dat file
+    Geometry {
+        /// NACA 4/5-digit code
+        #[arg(long, conflicts_with = "dat")]
+        naca: Option<String>,
+
+        /// Input .dat file
+        #[arg(long)]
+        dat: Option<PathBuf>,
+
+        /// Number of panels for cosine repaneling
+        #[arg(long, default_value_t = 160)]
+        panels: usize,
+
+        /// Flap deflection angle [deg]
+        #[arg(long, allow_hyphen_values = true)]
+        flap_deg: Option<f64>,
+
+        /// Flap hinge x/c
+        #[arg(long, default_value_t = 0.75)]
+        hinge_x: f64,
+
+        /// Flap hinge y/t fraction
+        #[arg(long, default_value_t = 0.5)]
+        hinge_y: f64,
+
+        /// Output .dat file path (prints to stdout if omitted)
+        #[arg(short, long)]
+        output: Option<PathBuf>,
+    },
+
+    /// Run validation & correlation benchmark across 12 standard reference airfoils
+    Benchmark {
+        /// Number of panels per airfoil
+        #[arg(long, default_value_t = 140)]
+        panels: usize,
+    },
+}
+
+fn load_and_prepare_airfoil(
+    naca: Option<&str>,
+    dat: Option<&PathBuf>,
+    panels: usize,
+    flap_deg: Option<f64>,
+    hinge_x: f64,
+    hinge_y: f64,
+) -> Result<Airfoil> {
+    let base = if let Some(code) = naca {
+        builtin_airfoil(code, panels)?
+    } else if let Some(path) = dat {
+        Airfoil::from_dat_file(path)?.repanel(panels)?
+    } else {
+        builtin_airfoil("2412", panels)?
+    };
+
+    if let Some(deg) = flap_deg {
+        base.with_flap(
+            FlapSpec {
+                hinge_x,
+                hinge_y_frac: hinge_y,
+                deflection_deg: deg,
+                seal_arc_ext: 0.03,
+            },
+            panels,
+        )
+    } else {
+        Ok(base)
+    }
+}
+
+fn main() -> Result<()> {
+    let cli = Cli::parse();
+
+    match cli.command {
+        Commands::Polar {
+            naca,
+            dat,
+            panels,
+            re,
+            mach,
+            ncrit,
+            xtr_top,
+            xtr_bot,
+            polar_type,
+            mode,
+            alpha_start,
+            alpha_end,
+            alpha_step,
+            flap_deg,
+            hinge_x,
+            hinge_y,
+            format,
+            output,
+        } => {
+            let foil = load_and_prepare_airfoil(
+                naca.as_deref(),
+                dat.as_ref(),
+                panels,
+                flap_deg,
+                hinge_x,
+                hinge_y,
+            )?;
+
+            let ptype = match polar_type {
+                2 => PolarType::Type2,
+                3 => PolarType::Type3,
+                _ => PolarType::Type1,
+            };
+
+            let cond = OperatingConditions {
+                reynolds: re,
+                mach,
+                n_crit: ncrit,
+                xtr_upper: xtr_top,
+                xtr_lower: xtr_bot,
+                polar_type: ptype,
+                mode: mode.into(),
+                ..Default::default()
+            };
+
+            let polar = Polar::sweep_alpha(&foil, &cond, alpha_start, alpha_end, alpha_step)?;
+
+            let text = match format {
+                CliFormat::Xfoil => polar.to_xfoil_table(),
+                CliFormat::Csv => polar.to_csv(),
+                CliFormat::Json => serde_json::to_string_pretty(&polar).unwrap(),
+            };
+
+            if let Some(path) = output {
+                fs::write(&path, &text)?;
+                println!("Polar written to {}", path.display());
+            } else {
+                print!("{text}");
+            }
+        }
+
+        Commands::Point {
+            naca,
+            dat,
+            panels,
+            alpha,
+            re,
+            mach,
+            ncrit,
+            flap_deg,
+            hinge_x,
+            output,
+        } => {
+            let foil = load_and_prepare_airfoil(
+                naca.as_deref(),
+                dat.as_ref(),
+                panels,
+                flap_deg,
+                hinge_x,
+                0.5,
+            )?;
+            let solver = PanelSolver::new(foil.clone())?;
+            let cond = OperatingConditions {
+                reynolds: re,
+                mach,
+                n_crit: ncrit,
+                ..Default::default()
+            };
+
+            let res = solver.solve_viscous(alpha, &cond)?;
+            println!("Airfoil   : {}", foil.name);
+            println!("Alpha     : {:8.3} deg", res.alpha_deg);
+            println!("Re (eff)  : {:8.0}", res.reynolds_eff);
+            println!("Mach (eff): {:8.3}", res.mach_eff);
+            println!("CL (visc) : {:8.4}  (inviscid: {:8.4})", res.cl, res.cl_inviscid);
+            println!(
+                "CD (total): {:8.5}  (CDf: {:8.5}, CDp: {:8.5})",
+                res.cd, res.cdf, res.cdp
+            );
+            println!("CM (c/4)  : {:8.4}", res.cm);
+            if let Some(ch) = res.ch {
+                println!("Ch (flap) : {:8.5}", ch);
+            }
+            println!("L/D       : {:8.2}", res.l_over_d);
+            println!(
+                "Top Xtr   : {:8.4}  (Xsep: {:8.4})",
+                res.xtr_top, res.xsep_top
+            );
+            println!(
+                "Bot Xtr   : {:8.4}  (Xsep: {:8.4})",
+                res.xtr_bot, res.xsep_bot
+            );
+            println!(
+                "Status    : {} ({} iterations)",
+                if res.converged {
+                    "Converged"
+                } else {
+                    "Max iterations reached"
+                },
+                res.iterations
+            );
+
+            if let Some(path) = output {
+                let json = serde_json::to_string_pretty(&res).unwrap();
+                fs::write(&path, json)?;
+                println!("Detailed station data written to {}", path.display());
+            }
+        }
+
+        Commands::Geometry {
+            naca,
+            dat,
+            panels,
+            flap_deg,
+            hinge_x,
+            hinge_y,
+            output,
+        } => {
+            let foil = load_and_prepare_airfoil(
+                naca.as_deref(),
+                dat.as_ref(),
+                panels,
+                flap_deg,
+                hinge_x,
+                hinge_y,
+            )?;
+            let dat_str = foil.to_dat_string();
+            if let Some(path) = output {
+                fs::write(&path, dat_str)?;
+                println!("Airfoil geometry written to {}", path.display());
+            } else {
+                print!("{dat_str}");
+            }
+        }
+
+        Commands::Benchmark { panels } => {
+            let foils = twelve_benchmark_airfoils(panels)?;
+            println!(
+                "========================================================================================================="
+            );
+            println!(
+                " RustFoil 12-Airfoil Correlation Benchmark (Re = 1.0e6, M = 0.0, Ncrit = 9.0, Hybrid Eppler/XFOIL VII)"
+            );
+            println!(
+                "========================================================================================================="
+            );
+            println!(
+                " {:<18} {:>6} {:>7} {:>8} {:>8} {:>9} {:>8} {:>8} {:>8} {:>8}",
+                "Airfoil",
+                "t/c%",
+                "cam%",
+                "a_0L[°]",
+                "CL(0°)",
+                "CD(0°)",
+                "CM(0°)",
+                "CL(4°)",
+                "L/D(4°)",
+                "Xtr_top"
+            );
+            println!(
+                " --------------------------------------------------------------------------------------------------------"
+            );
+
+            let cond = OperatingConditions {
+                reynolds: 1_000_000.0,
+                ..Default::default()
+            };
+
+            for foil in foils {
+                let (t, _xt, c) = foil.thickness_and_camber();
+                let solver = PanelSolver::new(foil.clone())?;
+                let r0 = solver.solve_viscous(0.0, &cond)?;
+                let r4 = solver.solve_viscous(4.0, &cond)?;
+                let a0l = solver.alpha_for_target_cl(0.0, 0.0);
+
+                println!(
+                    " {:<18} {:6.2} {:7.2} {:8.2} {:8.4} {:9.5} {:8.4} {:8.4} {:8.1} {:8.3}",
+                    foil.name,
+                    t * 100.0,
+                    c * 100.0,
+                    a0l,
+                    r0.cl,
+                    r0.cd,
+                    r0.cm,
+                    r4.cl,
+                    r4.l_over_d,
+                    r4.xtr_top
+                );
+            }
+            println!(
+                "========================================================================================================="
+            );
+        }
+    }
+
+    Ok(())
+}

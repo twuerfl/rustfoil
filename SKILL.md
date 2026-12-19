@@ -1,0 +1,77 @@
+---
+name: rustfoil
+description: Compute 2D airfoil polars (Cl, Cd, Cdp, Cdf, Cm, Ch, transition, separation), Cp(x) distributions, boundary layers, and control-surface / flap deflections using the clean-room RustFoil library and CLI (hybrid Eppler/XFOIL solver). Use whenever the user asks for airfoil aerodynamics, XFOIL/Eppler polar analysis, Reynolds/Mach sweeps, NACA or .dat airfoil generation, or elevator/aileron/flap hinge moments in `/home/twuerfl/km-stand`.
+---
+
+# RustFoil Skill (`SKILL.md`)
+
+Use this skill when working with 2D airfoil aerodynamics, polar calculations, control-surface / flap deflections, or boundary-layer analysis in `/home/twuerfl/km-stand`.
+
+## Quick Reference: CLI Commands
+
+Run commands from `/home/twuerfl/km-stand`:
+
+1. **12-Airfoil Validation & Correlation Table**:
+   ```bash
+   cargo run --release -- benchmark
+   ```
+
+2. **Compute Airfoil Polar (`XFOIL` table, `csv`, or `json`)**:
+   ```bash
+   cargo run --release -- polar \
+     --naca <CODE_OR_NAME> \
+     --re <REYNOLDS> \
+     --mach <MACH> \
+     --ncrit <NCRIT> \
+     --polar-type <1|2|3> \
+     --mode <hybrid|eppler|inviscid> \
+     --alpha-start -4 --alpha-end 12 --alpha-step 1 \
+     [--flap-deg <DEG> --hinge-x 0.75 --hinge-y 0.5] \
+     [--format <xfoil|csv|json>] \
+     [--output <PATH>]
+   ```
+   - `--naca` accepts any 4- or 5-digit NACA code (`0009`, `0012`, `0015`, `2412`, `4412`, `4415`, `23012`, ...) OR built-in benchmark names (`E387`, `SD7037`, `CLARKY`, `FX63-137`, `S809`, `RAE2822`, `AG24`).
+   - Use `--dat <file.dat>` instead of `--naca` to load any Selig or Lednicer coordinate file.
+   - `--polar-type`:
+     - `1`: Constant $Re$ and $M$
+     - `2`: Fixed $Re\sqrt{|C_L|}$ (steady gliding / sailplane polar)
+     - `3`: Fixed $Re\cdot|C_L|$
+
+3. **Single Operating Point with Station-by-Station Boundary Layer & $C_p(x)$**:
+   ```bash
+   cargo run --release -- point \
+     --naca 2412 --alpha 2.0 --re 1000000 --flap-deg 5.0 \
+     --output point_detail.json
+   ```
+
+4. **Generate Repaneled / Flapped Selig `.dat` Coordinates**:
+   ```bash
+   cargo run --release -- geometry \
+     --naca 0012 --panels 160 --flap-deg 10.0 --hinge-x 0.75 \
+     --output flapped.dat
+   ```
+
+## Library API Overview (`rustfoil` crate)
+
+- `Airfoil`:
+  - `Airfoil::from_naca("2412", 160)`
+  - `Airfoil::from_dat_file(path)` / `Airfoil::from_dat_str(content, name)`
+  - `airfoil.repanel(160)` — curvature-clustered cosine repaneling (`PANE`).
+  - `airfoil.with_flap(FlapSpec { hinge_x, hinge_y_frac, deflection_deg, seal_arc_ext }, 160)` — deflects a trailing-edge control surface with smooth $C^1$ Hermite seal fairing and hinge panel clustering.
+- `builtin_airfoil(name, n_panels)` & `twelve_benchmark_airfoils(n_panels)` in `rustfoil::catalog`.
+- `PanelSolver`:
+  - `PanelSolver::new(airfoil)` — builds and factorizes the linear-vortex + source streamfunction influence matrices via `faer::linalg::solvers::PartialPivLu`.
+  - `solver.solve_alpha(alpha_deg, mach)` — pure inviscid solution with Karman-Tsien correction.
+  - `solver.solve_viscous(alpha_deg, &cond)` — hybrid Eppler/XFOIL viscous-inviscid coupled solution returning `AeroPointResult` (`cl`, `cd`, `cdf`, `cdp`, `cm`, `ch`, `xtr_top`, `xtr_bot`, `xsep_top`, `xsep_bot`, `upper_bl`, `lower_bl`, `cp`).
+  - `solver.solve_viscous_cl(target_cl, &cond)` — target-$C_L$ viscous solver.
+- `Polar`:
+  - `Polar::sweep_alpha(&airfoil, &cond, start, end, step)` — parallelized via `rayon`.
+  - `Polar::sweep_cl(&airfoil, &cond, cl_start, cl_end, cl_step)` — parallelized via `rayon`.
+  - `polar.to_xfoil_table()`, `polar.to_csv()`, or `serde_json::to_string_pretty(&polar)`.
+
+## Verification
+
+Always run the unit and 12-airfoil correlation test suite after modifying aerodynamic or boundary-layer routines:
+```bash
+cargo test
+```
