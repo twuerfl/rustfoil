@@ -72,6 +72,43 @@ Hinterkantenwerte (Massenerhaltung).
   (Cd 0,00583 gegenüber XFOIL 0,00540).
   Nebenbefund: Die Steigung `dn/dRe_theta` der Hüllkurve im bestehenden Löser war falsch
   (anderer tanh-Term, etwa 2,3-fach zu groß); korrigiert.
-- Stufe 3: als Nächstes. Offene Fragen: Behandlung des Staupunkts bei Verschiebung zwischen
-  Knoten, Nachlauf-Startknoten (theta, C_tau aus beiden Hinterkantenwerten), Umschlag im
-  Newton (f_t aus dem aktuellen Iterat, Regime-Wechsel zwischen Iterationen).
+- Stufe 3: erledigt (`src/newton.rs`). Unbekannte je Knoten (n bzw. C_tau, theta, M) mit
+  konturorientiertem Massendefekt, `u_e` über `D`, Jacobi-Matrix geprüft gegen finite
+  Differenzen des globalen Residuums (Test). Wesentliche Punkte:
+  - Eigene Panelierung (`repanel_for_coupling`) mit längeren Hinterkantenpanels; sonst wird
+    die Selbstinduktion `du_e/dm ~ 1/(pi ds)` an der Hinterkante instabil.
+  - Erster Knoten je Seite: Ähnlichkeitslösung, linear in `m` und `u_e` geschrieben
+    (`theta = c/sqrt(Re k)`, `m = H_s u_e theta`, `k` aus den beiden Staupunktknoten), damit
+    die Linearisierung auch für `u_e -> 0` gilt. Liegt der Staupunkt näher als 0,2 Panel an
+    einem Knoten, folgt auch der nächste Knoten der Ähnlichkeitslösung (`k = u_e/s`) und die
+    Grenzschicht beginnt erst dort (das Intervall zum Staupunktknoten wäre singulär).
+  - Umschlag: `f_t` aus dem Iterat, Anfachung bis zum Umschlagpunkt mit dem zwischen den
+    Knoten interpolierten Zustand (wie XFOIL), Schubspannungs-Lag ab dem Umschlagpunkt. So
+    ist der Umschlagort stetig, wenn er von einem Intervall ins nächste wandert (vorher
+    Periode-2-Zyklen). Wird ein turbulenter Knoten laminar, bekommt er die laminare Lösung
+    für das aktuelle `u_e` (mit der turbulenten Formfaktor-Lage käme der Umschlag nie
+    zurück). Die Umschlagpunkte der Startlösung bleiben im ersten Schritt erhalten.
+  - Relaxation: relative Änderungen von theta und delta* (nicht an Ähnlichkeitsknoten),
+    `dn` wie XFOIL (+15/−5), `dgamma`; Schritt halbieren, solange er unphysikalische
+    Zustände erzeugt.
+  - Startlösung: Ergebnis der Verdrängungskörper-Kopplung.
+- Stufe 4: `SolverMode::NewtonCoupled` (CLI `--mode newton`). Cl/Cm aus der Zirkulation,
+  Cd nach Squire-Young am Nachlaufende. Konvergiert Newton nicht, wird das Ergebnis der
+  Verdrängungskörper-Kopplung geliefert. Konvergenz am Ende quadratisch.
+  Vergleich mit XFOIL (Re 10⁶, `tools/compare_xfoil.py`), RMS-Abweichungen
+  Newton (nicht konvergierte Punkte mit dem Rückfallergebnis) / bisheriger Standard:
+
+  | Profil | dCl \|α\|≤8° | dCd \|α\|≤8° | dCl α≥10° |
+  |---|---|---|---|
+  | 0012 | 0,015 / 0,026 | 4,5 % / 6,6 % | 0,037 / 0,029 |
+  | 2412 | 0,013 / 0,016 | 3,7 % / 7,4 % | 0,064 / 0,026 |
+  | 4412 | 0,012 / 0,028 | 6,8 % / 9,6 % | 0,048 / 0,031 |
+  | 23012 | 0,018 / 0,026 | 10,7 % / 10,2 % | 0,035 / 0,033 |
+
+  Im Bereich anliegender Strömung ist Newton genauer, bei hohen Anstellwinkeln schlechter
+  (zu frühe Ablösung, nicht konvergierte Punkte), deshalb bleibt der bisherige Löser
+  Standard. Offen: hohe Anstellwinkel; nicht konvergierte Punkte bei negativen Winkeln
+  gewölbter Profile (laminare Ablöseblase an der Vorderkante der Unterseite); Umschlag
+  systematisch etwa 0,03–0,07 c früher als XFOIL; NACA 0009 bei 4° liefert eine konvergierte
+  Lösung mit Ablösung auf der Unterseite nahe der Hinterkante und Cl über dem reibungsfreien
+  Wert (verdächtig, nicht geklärt).

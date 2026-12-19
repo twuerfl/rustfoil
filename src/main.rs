@@ -29,6 +29,8 @@ enum CliSolverMode {
     Eppler,
     /// Pure inviscid linear-vortex panel method
     Inviscid,
+    /// Simultaneous (Newton) boundary-layer coupling as in XFOIL (experimental)
+    Newton,
 }
 
 impl From<CliSolverMode> for SolverMode {
@@ -37,6 +39,7 @@ impl From<CliSolverMode> for SolverMode {
             CliSolverMode::Hybrid => SolverMode::HybridCoupled,
             CliSolverMode::Eppler => SolverMode::EpplerDirect,
             CliSolverMode::Inviscid => SolverMode::Inviscid,
+            CliSolverMode::Newton => SolverMode::NewtonCoupled,
         }
     }
 }

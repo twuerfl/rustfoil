@@ -91,6 +91,9 @@ pub enum SolverMode {
     HybridCoupled,
     /// Pure Eppler-style sequential one-way boundary layer integration (fastest).
     EpplerDirect,
+    /// Simultaneous (Newton) coupling of boundary layer, wake and potential flow, as in
+    /// XFOIL (experimental).
+    NewtonCoupled,
     /// Pure inviscid potential flow with zero skin friction.
     Inviscid,
 }
@@ -281,14 +284,17 @@ impl PanelSolver {
             });
         }
 
+        if cond.mode == SolverMode::NewtonCoupled {
+            return crate::newton::solve_viscous(self, alpha_deg, cond);
+        }
+
         let n = self.n_nodes;
         let mut dstar = vec![0.0; n];
         let mut current_inv = inv0.clone();
 
         let max_iter = match cond.mode {
-            SolverMode::EpplerDirect => 1,
             SolverMode::HybridCoupled => cond.max_iterations.max(1),
-            SolverMode::Inviscid => 1,
+            _ => 1,
         };
 
         let mut prev_cl = inv0.cl;

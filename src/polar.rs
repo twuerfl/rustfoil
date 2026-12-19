@@ -172,6 +172,7 @@ impl Polar {
             SolverMode::HybridCoupled => "Hybrid Eppler/XFOIL VII Coupled",
             SolverMode::EpplerDirect => "Eppler Direct Integral BL",
             SolverMode::Inviscid => "Inviscid Panel Method",
+            SolverMode::NewtonCoupled => "Simultaneous Newton VII Coupled",
         };
         out.push_str(&format!(
             " {} {} Reynolds number   {} Mach number   ({})\n\n",

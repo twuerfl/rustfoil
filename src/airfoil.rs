@@ -419,6 +419,23 @@ impl Airfoil {
     /// Curvature-weighted cosine repaneling (`PANE` in XFOIL), clustering nodes at the
     /// leading edge, trailing edge, and optional flap hinge region.
     pub fn repanel(&self, n_panels: usize) -> Result<Self> {
+        self.repanel_with(n_panels, panel_bunching_function)
+    }
+
+    /// Repaneling for the simultaneous viscous coupling: clustered at the leading edge like
+    /// `repanel`, but with trailing-edge panels about 20 times longer (comparable to the
+    /// trailing-edge boundary-layer thickness, like XFOIL's default paneling). Much shorter
+    /// trailing-edge panels make the local source response to the mass defect so strong that
+    /// the coupled problem becomes unstable there.
+    pub(crate) fn repanel_for_coupling(&self, n_panels: usize) -> Result<Self> {
+        self.repanel_with(n_panels, |eta| {
+            let cos_map = 0.5 * (1.0 - (PI * eta).cos());
+            TE_LINEAR_SHARE * (0.5 * PI * eta).sin() + (1.0 - TE_LINEAR_SHARE) * cos_map
+        })
+    }
+
+    fn repanel_with(&self, n_panels: usize, bunching: impl Fn(f64) -> f64) -> Result<Self> {
+        let panel_bunching_function = bunching;
         let n_nodes = (n_panels.max(40) & !1) + 1; // Ensure odd number of nodes so LE is exact midpoint
         let spline = ParametricSpline::new(&self.points);
 
@@ -593,6 +610,10 @@ fn rotate_point(p: Point2D, center: Point2D, angle_rad: f64) -> Point2D {
     let (s, c) = angle_rad.sin_cos();
     Point2D::new(center.x + dx * c - dy * s, center.y + dx * s + dy * c)
 }
+
+/// Share of the (trailing-edge resolving) sine term in the bunching of
+/// `Airfoil::repanel_for_coupling`.
+const TE_LINEAR_SHARE: f64 = 0.4;
 
 /// Modified cosine bunching function (`eta` in `0..=1`, where `0` = TE and `1` = LE).
 /// Clusters points tightly at LE and moderately at TE (like XFOIL's PANE).

@@ -76,13 +76,6 @@ pub(crate) struct Interaction {
     pub duw: Mat<f64>,
 }
 
-impl Interaction {
-    /// Number of mass-defect unknowns `N + Nw - 1`.
-    pub fn n_unknowns(&self) -> usize {
-        self.dgamma.ncols()
-    }
-}
-
 /// Velocity `(u, v)` induced at `p` by a unit constant-strength source panel `p1 -> p2`.
 fn const_source_velocity(p: Point2D, p1: Point2D, p2: Point2D) -> (f64, f64) {
     let ((u1, v1), (u2, v2)) = linear_source_velocity(p, p1, p2);
@@ -433,7 +426,7 @@ mod tests {
 
         // Contour-signed mass defect (flux in contour direction), wake carries the trailing-edge
         // value unchanged
-        let mut m = vec![0.0; inter.n_unknowns()];
+        let mut m = vec![0.0; inter.dgamma.ncols()];
         for i in 0..n {
             m[i] = inter.gamma_inv[i] * dstar[i];
         }
