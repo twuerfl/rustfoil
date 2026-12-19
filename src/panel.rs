@@ -66,7 +66,13 @@ pub struct PanelSolver {
     /// Panel lengths `ds_j` (`N - 1`).
     pub panel_lengths: Vec<f64>,
     /// LU factorization of the panel system (for additional right-hand sides).
-    lu: PartialPivLu<f64>,
+    pub(crate) lu: PartialPivLu<f64>,
+    /// Downstream unit bisector of the trailing edge.
+    pub(crate) te_dir: (f64, f64),
+    /// Gap-panel factors: tangential (`sds`) and normal (`scs`) component of the bisector
+    /// relative to the gap; the base source of the gap is `0.5 scs (gamma_{N-1} - gamma_0)`.
+    pub(crate) te_sds: f64,
+    pub(crate) te_scs: f64,
 }
 
 /// Constant-strength source panel in the field (e.g. along the wake), strength `sigma`
@@ -212,6 +218,9 @@ impl PanelSolver {
             node_tangents,
             panel_lengths,
             lu,
+            te_dir: (tbx, tby),
+            te_sds: sds,
+            te_scs: scs,
         })
     }
 
@@ -376,7 +385,7 @@ impl PanelSolver {
 /// Streamfunction influence coefficients at field point `p` of a flat panel `p1 -> p2` carrying a
 /// linearly varying vortex sheet (nodal strengths `gamma_1`, `gamma_2`):
 /// `+1/(2 pi) * integral(shape_k(xi) * ln r) dxi`, returned as `(coef_gamma1, coef_gamma2)`.
-fn vortex_panel_influence(
+pub(crate) fn vortex_panel_influence(
     p: Point2D,
     p1: Point2D,
     p2: Point2D,
@@ -429,7 +438,7 @@ fn vortex_panel_influence(
 /// angle of `p - q(xi)`. The angle is measured so that its branch cut points along `downstream`
 /// (into the wake), away from every collocation point on the body. Constant offsets of `phi`
 /// are absorbed by the unknown body streamfunction.
-fn source_panel_streamfunction(
+pub(crate) fn source_panel_streamfunction(
     p: Point2D,
     p1: Point2D,
     p2: Point2D,
