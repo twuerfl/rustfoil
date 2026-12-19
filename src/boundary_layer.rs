@@ -3,32 +3,39 @@
 //! Hybrid Eppler / XFOIL integral boundary layer and viscous-inviscid interaction (VII) solver.
 //!
 //! Combines:
-//! 1. **Eppler-style fast direct march**: Thwaites / Drela-Giles laminar initialization,
-//!    envelope `e^N` (Drela-Giles amplification rate) + Michel/Eppler transition criterion,
-//!    and Head lag-entrainment turbulent boundary layer integration with Squire-Young
-//!    wake momentum defect drag.
-//! 2. **Viscous-inviscid interaction (VII)** by the equivalent displacement body: the
+//! 1. **Eppler-style fast march**: Thwaites laminar boundary layer, envelope `e^N`
+//!    transition (Drela-Giles amplification rate) with a laminar-separation-bubble model, and
+//!    a turbulent boundary layer with the dissipation closure and shear-stress lag equation of
+//!    Drela & Giles (`crate::turbulent`); drag from Squire-Young at the trailing edge.
+//! 2. **Semi-inverse viscous-inviscid interaction** by the equivalent displacement body: the
 //!    smoothed displacement thickness delta* is added to the contour and the panel solution
-//!    is repeated (under-relaxed fixed-point iteration). Laminar separation bubbles, flap hinge
-//!    corners and trailing-edge separation thus feed back into the surface pressure
-//!    distribution, lift `Cl`, pitching moment `Cm` and flap hinge moment `Ch`. The circulation
-//!    loss of larger separated regions is added with Kirchhoff's factor `((1 + sqrt(f)) / 2)^2`,
-//!    `f = x_sep / c` (as in Eppler's and Beddoes-Leishman's models).
+//!    is repeated (under-relaxed fixed-point iteration). Upstream of separation the boundary
+//!    layer is marched in direct mode (u_e prescribed); from separation (local switch at
+//!    H = H_SEP, or INVERSE_MARGIN ahead of trailing-edge separation) to the trailing edge it
+//!    is marched in inverse mode (delta* prescribed, u_e computed) and delta*
+//!    is updated with Carter's rule `delta*_new = delta* (1 + (u_e,BL / u_e,inv - 1))`. The
+//!    wake is represented by the trailing-edge base source of the panel method plus sink panels
+//!    for the closure of the wake displacement thickness. Laminar separation bubbles, flap
+//!    hinge corners and trailing-edge separation up to stall thus come out of the coupled
+//!    solution (lift `Cl`, pitching moment `Cm`, hinge moment `Ch`).
+//!
+//! The one-way `EpplerDirect` mode keeps the empirical Kirchhoff separation model.
 
 use crate::airfoil::{Airfoil, Point2D};
 use crate::error::{FoilError, Result};
 use crate::panel::{InviscidSolution, PanelSolver};
+use crate::turbulent::{self, TurbState};
 use serde::{Deserialize, Serialize};
 
-/// Upper bound for the displacement thickness added to the contour (separated flow).
+/// Upper bound for the displacement thickness of the direct march added to the contour.
 const DSTAR_CAP: f64 = 0.08;
 
 /// Largest change of the separation point x/c per coupling iteration.
 const XSEP_STEP: f64 = 0.03;
 
-/// Turbulent separation: shape factor at which the separation point is placed (Head's
-/// method; the literature range for this closure is H = 1.8 .. 2.4).
-const H_SEP: f64 = 2.4;
+/// Turbulent shape factor above which the direct march is no longer used (the inverse region
+/// starts there, as XFOIL's turbulent `Hk_max = 2.5`); also defines the reported x_sep.
+const H_SEP: f64 = 2.5;
 
 /// Aft of this x/c the edge velocity may not drop faster than the linear extrapolation of
 /// its gradient (removes the inviscid trailing-edge stagnation dip).
@@ -40,6 +47,37 @@ const DSTAR_TOL: f64 = 5e-5;
 /// Largest Cl deviation from the mean over the final iterations for which a residual limit
 /// cycle of the coupling is still reported as converged.
 const CYCLE_TOL_CL: f64 = 0.02;
+
+/// Gain of Carter's displacement-thickness update in the inverse region.
+const CARTER_GAIN: f64 = 1.0;
+
+/// With trailing-edge separation the inverse region starts this far (x/c) upstream of the
+/// (relaxed) separation point, so that the switch from direct to inverse mode lies in
+/// attached flow. Separated regions that reattach (flap hinge) use the local switch only.
+const INVERSE_MARGIN: f64 = 0.05;
+
+/// Arc length (chord units) over which the inverse march pulls its own delta* onto the
+/// prescribed one.
+const INVERSE_OFFSET_LENGTH: f64 = 0.03;
+
+/// Upper bound for delta* in the inverse (separated) region (chord units).
+const DSTAR_CAP_SEPARATED: f64 = 0.25;
+
+/// Region of a surface where the boundary layer is solved in inverse mode.
+#[derive(Clone, Copy)]
+struct InverseRegion<'a> {
+    /// Chordwise start x/c of the inverse region.
+    x_start: f64,
+    /// Prescribed displacement thickness at every contour node.
+    dstar: &'a [f64],
+}
+
+/// Relaxation length of the wake displacement thickness (chord units), see
+/// `wake_closure_sources`.
+const WAKE_LENGTH: f64 = 1.0;
+
+/// Largest under-relaxation factor of the displacement-surface iteration.
+const OMEGA_MAX: f64 = 0.5;
 
 /// Force coefficients `(Cl, Cd, Cdf, Cdp, Cm, Ch)`.
 type Forces = (f64, f64, f64, f64, f64, Option<f64>);
@@ -147,6 +185,11 @@ pub struct SurfaceBoundaryLayer {
     pub cd_surface: f64,
     /// Integrated skin friction drag contribution from this surface.
     pub cdf_surface: f64,
+    /// Displacement thickness the coupling iteration should move towards, per station:
+    /// the boundary-layer delta* in direct mode, the Carter update of the prescribed
+    /// delta* in inverse mode.
+    #[serde(skip)]
+    pub dstar_target: Vec<f64>,
 }
 
 /// Complete converged aerodynamic result for one operating point.
@@ -212,6 +255,7 @@ impl PanelSolver {
                 x_sep: 1.0,
                 cd_surface: 0.0,
                 cdf_surface: 0.0,
+                dstar_target: Vec::new(),
             };
             return Ok(AeroPointResult {
                 alpha_deg,
@@ -311,6 +355,20 @@ impl PanelSolver {
                 lower_indices = (self.airfoil.le_index..n).collect();
             }
 
+            // Semi-inverse coupling: aft of the (relaxed) separation point the boundary layer
+            // is solved in inverse mode with the current displacement surface prescribed.
+            // From the second iteration on (when a displacement surface exists) the march may
+            // also switch to inverse mode locally where it separates.
+            let inverse_region = |x_sep: f64| {
+                (cond.mode == SolverMode::HybridCoupled && iter >= 2).then_some(InverseRegion {
+                    x_start: if x_sep < 1.0 {
+                        x_sep - INVERSE_MARGIN
+                    } else {
+                        f64::INFINITY
+                    },
+                    dstar: &dstar,
+                })
+            };
             let mut upper_bl = integrate_surface_bl(
                 &self.airfoil,
                 &upper_indices,
@@ -324,6 +382,7 @@ impl PanelSolver {
                     cond.n_crit
                 },
                 xtr_frozen.map_or(cond.xtr_upper, |f| f.0),
+                inverse_region(xsep_relaxed.0),
             );
             let mut lower_bl = integrate_surface_bl(
                 &self.airfoil,
@@ -338,6 +397,7 @@ impl PanelSolver {
                     cond.n_crit
                 },
                 xtr_frozen.map_or(cond.xtr_lower, |f| f.1),
+                inverse_region(xsep_relaxed.1),
             );
 
             if iter == FREEZE_TRANSITION_AFTER && xtr_frozen.is_none() {
@@ -360,9 +420,9 @@ impl PanelSolver {
                 break;
             }
 
-            // The separation point is the most sensitive state of the coupling (the dead-air
-            // region relieves the adverse pressure gradient that causes it), so it starts at
-            // the trailing edge, is under-relaxed and may move at most XSEP_STEP per iteration.
+            // The separation point (start of the inverse region) is the most sensitive state of
+            // the coupling, so it starts at the trailing edge, is under-relaxed and may move at
+            // most XSEP_STEP per iteration.
             let (xu, xl) = xsep_relaxed;
             let step =
                 |old: f64, new: f64| old + (omega * (new - old)).clamp(-XSEP_STEP, XSEP_STEP);
@@ -373,9 +433,8 @@ impl PanelSolver {
             // Displacement-body coupling: the BL displacement thickness delta* is added to the
             // contour along the outward normal, and the inviscid flow is re-solved around this
             // equivalent body. The asymmetric delta* at the trailing edge then decambers the
-            // section through the Kutta condition (viscous lift and moment loss). Only the
-            // circulation loss of a separated region beyond DSTAR_CAP is added afterwards
-            // (Kirchhoff factor in `combine_viscous_forces`).
+            // section through the Kutta condition (viscous lift and moment loss, including the
+            // circulation loss of separated regions from the inverse march).
             let mut new_dstar = vec![0.0_f64; n];
             for (indices, bl) in [(&upper_indices, &upper_bl), (&lower_indices, &lower_bl)] {
                 let smoothed = displacement_surface(bl);
@@ -400,7 +459,11 @@ impl PanelSolver {
             let mut displaced =
                 Airfoil::from_points_unchecked(self.airfoil.name.clone(), displaced_pts)?;
             displaced.flap = self.airfoil.flap;
-            current_inv = PanelSolver::new(displaced)?.solve_alpha(alpha_deg, mach_eff);
+            // Far-wake displacement thickness ~ far-wake momentum thickness (H -> 1)
+            let dstar_far = 0.5 * (upper_bl.cd_surface + lower_bl.cd_surface);
+            let wake = wake_closure_sources(&displaced, alpha_deg, dstar_far);
+            current_inv =
+                PanelSolver::new(displaced)?.solve_alpha_with_sources(alpha_deg, mach_eff, &wake);
 
             let forces =
                 combine_viscous_forces(alpha_deg, &inv0, &current_inv, &upper_bl, &lower_bl, true);
@@ -411,7 +474,7 @@ impl PanelSolver {
             if iter >= 2 && dcl_signed * prev_dcl < 0.0 {
                 omega = (omega * 0.5).max(0.05);
             } else {
-                omega = (omega * 1.25).min(0.5);
+                omega = (omega * 1.25).min(OMEGA_MAX);
             }
             prev_dcl = dcl_signed;
             let d_cl = dcl_signed.abs();
@@ -447,7 +510,12 @@ impl PanelSolver {
         const AVG_WINDOW: usize = 12;
         if coupled && !converged && history.len() >= 2 * AVG_WINDOW {
             let tail = &history[history.len() - AVG_WINDOW..];
-            let mean = |f: fn(&Forces) -> f64| tail.iter().map(f).sum::<f64>() / AVG_WINDOW as f64;
+            // Median rather than mean: robust against single outlier iterations
+            let mean = |f: fn(&Forces) -> f64| {
+                let mut v: Vec<f64> = tail.iter().map(f).collect();
+                v.sort_by(f64::total_cmp);
+                0.5 * (v[(AVG_WINDOW - 1) / 2] + v[AVG_WINDOW / 2])
+            };
             cl = mean(|h| h.0);
             cd = mean(|h| h.1);
             cdf = mean(|h| h.2);
@@ -513,6 +581,44 @@ impl PanelSolver {
     }
 }
 
+/// Sink panels along the wake that model its closure.
+///
+/// The trailing-edge base source of the panel method represents a wake of constant
+/// thickness equal to the trailing-edge gap of the displacement body. The real wake
+/// displacement thickness relaxes from that gap to the far-wake value (where `H -> 1`),
+/// `delta*_w(s) = delta*_far + (gap - delta*_far) exp(-s / WAKE_LENGTH)`; its decrease is
+/// a sink distribution `sigma = d(delta*_w)/ds` along the wake (straight, free-stream direction).
+fn wake_closure_sources(
+    displaced: &Airfoil,
+    alpha_deg: f64,
+    dstar_far: f64,
+) -> Vec<crate::panel::SourcePanel> {
+    let n = displaced.points.len();
+    let (p_up, p_lo) = (displaced.points[0], displaced.points[n - 1]);
+    let gap = p_up.dist(p_lo);
+    let excess = gap - dstar_far;
+    if excess <= 0.0 {
+        return Vec::new();
+    }
+    let (sin_a, cos_a) = alpha_deg.to_radians().sin_cos();
+    let origin = Point2D::new(0.5 * (p_up.x + p_lo.x), 0.5 * (p_up.y + p_lo.y));
+    let at = |s: f64| Point2D::new(origin.x + s * cos_a, origin.y + s * sin_a);
+    let thickness = |s: f64| dstar_far + excess * (-s / WAKE_LENGTH).exp();
+    let mut panels = Vec::new();
+    let (mut s0, mut ds) = (0.0, 0.005);
+    while s0 < 8.0 * WAKE_LENGTH {
+        let s1 = s0 + ds;
+        panels.push(crate::panel::SourcePanel {
+            p1: at(s0),
+            p2: at(s1),
+            sigma: (thickness(s1) - thickness(s0)) / ds,
+        });
+        s0 = s1;
+        ds *= 1.2;
+    }
+    panels
+}
+
 /// Displacement thickness used for the equivalent displacement body of one surface
 /// (stations ordered stagnation point -> trailing edge).
 ///
@@ -525,20 +631,31 @@ fn displacement_surface(bl: &SurfaceBoundaryLayer) -> Vec<f64> {
     const WIDTH: f64 = 0.04; // chord fractions
     let st = &bl.stations;
     let m = st.len();
-    let raw: Vec<f64> = st.iter().map(|s| s.delta_star.min(DSTAR_CAP)).collect();
+    let raw = &bl.dstar_target;
     let mut out = vec![0.0; m];
     for k in 0..m {
-        let (mut sum, mut wsum) = (0.0, 0.0);
+        // Locally weighted linear regression: unlike a plain moving average it is unbiased at
+        // the trailing edge, where the slope of delta* sets the Kutta direction.
+        let (mut sw, mut swx, mut swy, mut swxx, mut swxy) = (0.0, 0.0, 0.0, 0.0, 0.0);
         for j in 0..m {
-            let d = (st[j].s_stag - st[k].s_stag) / WIDTH;
+            let ds = st[j].s_stag - st[k].s_stag;
+            let d = ds / WIDTH;
             if d.abs() > 3.0 {
                 continue;
             }
             let w = (-0.5 * d * d).exp();
-            sum += w * raw[j];
-            wsum += w;
+            sw += w;
+            swx += w * ds;
+            swy += w * raw[j];
+            swxx += w * ds * ds;
+            swxy += w * ds * raw[j];
         }
-        out[k] = sum / wsum.max(1e-12);
+        let det = sw * swxx - swx * swx;
+        out[k] = if det > 1e-12 * sw * sw {
+            ((swxx * swy - swx * swxy) / det).max(0.0)
+        } else {
+            swy / sw.max(1e-12)
+        };
     }
     let mut running = 0.0_f64;
     for k in 0..m {
@@ -582,12 +699,17 @@ fn combine_viscous_forces(
     };
     let cl_attached = coupled_inv.cl + 2.0 * std::f64::consts::PI * d_alpha_visc;
 
-    // Kirchhoff trailing-edge separation: the separated part of the suction side carries
-    // (almost) no circulation. The displacement body only captures this up to DSTAR_CAP.
+    // One-way (Eppler) mode: Kirchhoff trailing-edge separation, the separated part of the
+    // suction side carries (almost) no circulation. In coupled mode the semi-inverse
+    // displacement surface of the separated region already contains this lift loss.
     let f_sep_up = upper_bl.x_sep.clamp(0.15, 1.0);
     let f_sep_lo = lower_bl.x_sep.clamp(0.15, 1.0);
     let f_eff = if alpha_deg >= 0.0 { f_sep_up } else { f_sep_lo };
-    let kirchhoff_factor = ((1.0 + f_eff.sqrt()) * 0.5).powi(2);
+    let kirchhoff_factor = if coupled {
+        1.0
+    } else {
+        ((1.0 + f_eff.sqrt()) * 0.5).powi(2)
+    };
 
     let cl = cl_attached * kirchhoff_factor;
     let _ = inv0;
@@ -601,23 +723,21 @@ fn combine_viscous_forces(
     // Additional base / separation pressure drag for separated trailing edge or steep flap angles
     let sep_extent_up = (1.0 - upper_bl.x_sep).max(0.0);
     let sep_extent_lo = (1.0 - lower_bl.x_sep).max(0.0);
-    let cd_sep = 0.18 * (sep_extent_up.powi(2) + sep_extent_lo.powi(2))
-        + 0.015
-            * ((h_up - 2.6).max(0.0).powi(2) + (h_lo - 2.6).max(0.0).powi(2))
-            * (theta_up + theta_lo);
-
-    cd += cd_sep;
+    // One-way (Eppler) mode only: empirical pressure drag of a separated region. In coupled
+    // mode the inverse boundary layer carries the momentum loss of the separated region into
+    // theta_TE and Squire-Young.
+    if !coupled {
+        cd += 0.18 * (sep_extent_up.powi(2) + sep_extent_lo.powi(2))
+            + 0.015
+                * ((h_up - 2.6).max(0.0).powi(2) + (h_lo - 2.6).max(0.0).powi(2))
+                * (theta_up + theta_lo);
+    }
     let cd = cd.max(cdf * 1.02);
     let cdp = (cd - cdf).max(0.0);
 
     // Viscous pitching moment correction (TE boundary layer asymmetry shifts aerodynamic center slightly forward)
     let cm = if coupled {
-        // The Kirchhoff circulation loss acts like an upward deflection of the separated part
-        // aft of x_sep; thin-airfoil (Glauert) flap theory gives its moment-to-lift ratio
-        //   dCm_c/4 / dCl = -sin(t) (1 - cos(t)) / (4 (pi - t + sin(t))),  cos(t) = 1 - 2 x_sep.
-        let t = (1.0 - 2.0 * f_eff).clamp(-1.0, 1.0).acos();
-        let ratio = t.sin() * (1.0 - t.cos()) / (4.0 * (std::f64::consts::PI - t + t.sin()));
-        coupled_inv.cm_c4 + ratio * (cl_attached - cl)
+        coupled_inv.cm_c4
     } else {
         coupled_inv.cm_c4 - 0.22 * d_alpha_visc - 0.08 * (sep_extent_up - sep_extent_lo) * cl.abs()
     };
@@ -642,9 +762,19 @@ fn integrate_surface_bl(
     re: f64,
     n_crit: f64,
     xtr_forced: f64,
+    inverse: Option<InverseRegion<'_>>,
 ) -> SurfaceBoundaryLayer {
     let m = node_indices.len();
     let mut stations: Vec<BlStation> = Vec::with_capacity(m);
+    let mut carter: Vec<Option<f64>> = vec![None; m];
+    // Prescribed displacement thickness per station for the inverse region
+    let dstar_presc: Vec<f64> = inverse
+        .map(|inv| node_indices.iter().map(|&i| inv.dstar[i]).collect())
+        .unwrap_or_default();
+    let mut x_inverse = inverse.map_or(f64::INFINITY, |inv| inv.x_start);
+    // Boundary-layer edge velocity of the inverse march
+    let mut ue_bl = 0.0_f64;
+    let mut inverse_started = false;
 
     // Extract arc-length s from stagnation and smooth positive edge velocity u_e(s)
     let mut s_arr = vec![0.0; m];
@@ -693,9 +823,7 @@ fn integrate_surface_bl(
     let mut n_amp = 0.0;
     let mut turbulent = false;
     let mut separated = false;
-    let mut sep_candidate: Option<f64> = None;
     let mut x_tr = 1.0;
-    let mut x_sep = 1.0;
     let mut cdf_surface = 0.0;
 
     // Turbulent shear-stress lag entrainment coefficient C_tau
@@ -717,16 +845,6 @@ fn integrate_surface_bl(
         } else {
             (ue_arr[k] - ue_arr[k - 1]) / ds
         };
-        // Velocity gradient smoothed over +-2 stations for the separation criterion,
-        // so panel-level noise in u_e cannot trigger (or skip) separation spuriously.
-        let k_lo = k.saturating_sub(2);
-        let k_hi = (k + 2).min(m - 1);
-        let du_ds_smooth = if k_hi > k_lo {
-            (ue_arr[k_hi] - ue_arr[k_lo]) / (s_arr[k_hi] - s_arr[k_lo]).max(1e-6)
-        } else {
-            du_ds
-        };
-
         if !turbulent {
             // --- LAMINAR BOUNDARY LAYER (Thwaites + Drela-Giles e^N + LSB model) ---
             if k > 0 {
@@ -788,10 +906,11 @@ fn integrate_surface_bl(
                 } else {
                     x
                 };
-                // Initialize turbulent shape factor and equilibrium entrainment at transition
-                h = h.clamp(1.38, 1.85);
-                let h1_init = head_h1_from_h(h);
-                c_tau = 0.0306 * (h1_init - 3.0).max(0.2).powf(-0.6169);
+                // Turbulent initial state: theta continuous, H limited (the laminar H of a
+                // separation bubble is far off the turbulent range), shear stress from the
+                // transition correlation of Drela & Giles.
+                h = h.clamp(1.4, 2.5);
+                c_tau = turbulent::ctau_at_transition(theta, h, re, ue);
             }
 
             let d_star = h * theta;
@@ -812,82 +931,91 @@ fn integrate_surface_bl(
                 turbulent: false,
                 separated: false,
             });
+        } else if k > 0 && x >= x_inverse {
+            // --- TURBULENT BOUNDARY LAYER, INVERSE MODE (semi-inverse coupling) ---
+            // delta* is prescribed (current displacement surface) and the momentum and
+            // entrainment equations are solved for H and u_e; the system stays regular through
+            // separation, unlike the direct march with prescribed u_e (Goldstein singularity).
+            if !inverse_started {
+                inverse_started = true;
+                ue_bl = ue_arr[k - 1];
+            }
+            // Prescribed slope plus a relaxation of the offset between the boundary layer's own
+            // delta* and the prescribed one (they differ where the march enters inverse mode);
+            // otherwise the offset would persist to the trailing edge and the Carter update
+            // could never remove it.
+            let offset = dstar_presc[k - 1] - h * theta;
+            let d_slope =
+                (dstar_presc[k] - dstar_presc[k - 1]) / ds + offset / INVERSE_OFFSET_LENGTH.max(ds);
+            let n_sub = 4;
+            let h_sub = ds / (n_sub as f64);
+            let mut ts = TurbState {
+                theta,
+                h,
+                ctau: c_tau,
+            };
+            for _ in 0..n_sub {
+                turbulent::step_inverse(&mut ts, &mut ue_bl, re, d_slope, h_sub);
+            }
+            (theta, h, c_tau) = (ts.theta, ts.h, ts.ctau);
+            if h >= H_SEP {
+                separated = true;
+            }
+            let re_theta = re * ue_bl * theta;
+            let cf_freestream = turbulent::cf(h, re_theta) * ue_bl * ue_bl;
+            let dx_chord = (x - x_arr[k - 1]).abs().max(ds * 0.8);
+            cdf_surface += 0.5 * (stations[k - 1].cf + cf_freestream) * dx_chord;
+
+            // Carter's update: where the boundary layer needs a higher edge velocity than the
+            // inviscid flow provides, the displacement surface must grow, and vice versa.
+            let ratio = (ue_bl / ue.max(0.05)).clamp(0.5, 1.5);
+            carter[k] = Some((dstar_presc[k] * (1.0 + CARTER_GAIN * (ratio - 1.0))).max(0.0));
+
+            stations.push(BlStation {
+                x,
+                y,
+                s_stag: s,
+                ue: ue_bl,
+                delta_star: h * theta,
+                theta,
+                h,
+                cf: cf_freestream,
+                n_amp,
+                turbulent: true,
+                separated,
+            });
+            continue;
         } else {
-            // --- TURBULENT BOUNDARY LAYER (Head's entrainment method with lagged C_E) ---
-            // Integrates (explicit, 4 sub-steps per panel):
-            //   1) Von Karman momentum integral: d(theta)/ds = Cf / 2 - (H + 2) * (theta / u_e) * du_e/ds
-            //   2) Entrainment equation: d(u_e theta H1)/ds = u_e C_E,
-            // where C_E relaxes towards Head's equilibrium value over ~10 theta (Green-type lag).
+            // --- TURBULENT BOUNDARY LAYER, DIRECT MODE (u_e prescribed) ---
+            // Dissipation closure and shear-stress lag after Drela & Giles, see `turbulent`.
             let n_sub = 4;
             let h_sub = ds / (n_sub as f64);
             let ue_prev = ue_arr[k - 1];
-
+            let mut ts = TurbState {
+                theta,
+                h,
+                ctau: c_tau,
+            };
             for sub in 0..n_sub {
                 let frac = (sub as f64 + 0.5) / (n_sub as f64);
                 let u_loc = (ue_prev + frac * (ue - ue_prev)).max(0.05);
-
-                let re_theta = (re * u_loc * theta).max(150.0);
-                // Ludwieg-Tillmann decays smoothly towards zero with growing H; no discrete
-                // switch at separation, so the coupling iteration sees a continuous map.
-                let cf_turb = ludwieg_tillmann_cf(re_theta, h);
-
-                // Head's entrainment shape parameter H1(H)
-                let h1 = head_h1_from_h(h);
-                // Equilibrium entrainment coefficient C_E_eq (Head's correlation)
-                let c_e_eq = 0.0306 * (h1 - 3.0).max(0.15).powf(-0.6169);
-
-                // Lag relaxation toward equilibrium entrainment
-                let dc_tau = (c_e_eq - c_tau) / (10.0 * theta.max(1e-4));
-                c_tau = (c_tau + dc_tau * h_sub).clamp(1e-5, 0.05);
-                let c_e = c_tau;
-
-                // Von Karman momentum equation (with Drela limit on adverse pressure gradient term in separated flow)
-                let h_eff = h.min(2.8);
-                let dtheta_ds =
-                    0.5 * cf_turb - (h_eff + 2.0) * (theta / u_loc) * du_ds.max(-4.5 * u_loc);
-
-                let theta_next = (theta + dtheta_ds * h_sub).max(1e-5);
-
-                // Shape factor evolution via Head's entrainment relation
-                let d_ue_theta_h1 = c_e * u_loc;
-                let ue_theta_h1_curr = u_loc * theta * h1;
-                let ue_next =
-                    (ue_prev + ((sub + 1) as f64 / (n_sub as f64)) * (ue - ue_prev)).max(0.05);
-                let h1_next = ((ue_theta_h1_curr + d_ue_theta_h1 * h_sub)
-                    / (ue_next * theta_next).max(1e-8))
-                .clamp(3.15, 14.0);
-
-                theta = theta_next;
-                h = head_h_from_h1(h1_next).clamp(1.28, 3.8);
-
-                // Turbulent separation criterion:
-                // Only trigger turbulent trailing-edge separation when the boundary layer
-                // is in the aft portion of the airfoil (x in 0.35..0.95) and either Head's shape factor
-                // reaches 2.70 or Buri's adverse pressure gradient parameter exceeds 0.080.
-                // The criterion must hold on two consecutive stations (persistence) before
-                // separation is declared at the first of them.
-                let gamma_buri = (-du_ds_smooth * theta / u_loc.max(0.15)) * re_theta.powf(0.25);
-                if !separated && sub == n_sub - 1 {
-                    let hit = (0.35..=0.97).contains(&x) && (h >= 2.70 || gamma_buri >= 0.080);
-                    match (hit, sep_candidate) {
-                        (true, Some(x0)) => {
-                            separated = true;
-                            x_sep = x0;
-                        }
-                        (true, None) => sep_candidate = Some(x),
-                        (false, _) => sep_candidate = None,
-                    }
+                let dlnue = du_ds / u_loc;
+                turbulent::step_direct(&mut ts, re, u_loc, dlnue, h_sub);
+            }
+            (theta, h, c_tau) = (ts.theta, ts.h, ts.ctau);
+            if h >= H_SEP {
+                separated = true;
+                // Local switch to inverse mode (as XFOIL at Hk_max): the direct problem is
+                // ill-posed beyond separation, so the march continues with delta* prescribed.
+                if inverse.is_some() && x > 0.3 {
+                    x_inverse = x_inverse.min(x);
                 }
             }
 
-            let re_theta = (re * ue * theta).max(150.0);
-            let cf_turb = ludwieg_tillmann_cf(re_theta, h);
-            // Skin friction with respect to freestream dynamic pressure: tau_w / (0.5 * rho * V_inf^2) = cf_local * u_e^2
-            let cf_freestream = cf_turb * ue * ue;
-
+            let cf_freestream = turbulent::cf(h, re * ue * theta) * ue * ue;
             if k > 0 {
                 let dx_chord = (x - x_arr[k - 1]).abs().max(ds * 0.8);
-                cdf_surface += 0.5 * (stations[k - 1].cf.max(0.0) + cf_freestream) * dx_chord;
+                cdf_surface += 0.5 * (stations[k - 1].cf + cf_freestream) * dx_chord;
             }
 
             stations.push(BlStation {
@@ -914,7 +1042,7 @@ fn integrate_surface_bl(
     // of the trailing-edge stagnation wedge (or using the wake-relaxed velocity).
     // (The inviscid TE velocity dip was removed from u_e above, so the TE station is used.)
     let cd_surface = if let Some(st_te) = stations.last() {
-        let h_te = st_te.h.clamp(1.3, 2.5);
+        let h_te = st_te.h.clamp(1.3, 8.0);
         2.0 * st_te.theta * st_te.ue.clamp(0.5, 1.5).powf(0.5 * (h_te + 5.0))
     } else {
         0.002
@@ -923,17 +1051,30 @@ fn integrate_surface_bl(
     // Separation point as a continuous function of the flow: first crossing of the turbulent
     // shape factor through H_SEP (linear interpolation), so that x_sep does not jump between
     // panels from one coupling iteration to the next.
+    // Only trailing-edge separation counts (the separated region extending to the trailing
+    // edge); a region that reattaches, e.g. behind a flap hinge, is handled by the local
+    // switch to inverse mode alone.
     let mut x_sep_cont = 1.0;
-    for k in 1..stations.len() {
-        let (a, b) = (&stations[k - 1], &stations[k]);
-        if b.turbulent && a.turbulent && b.x > 0.3 && a.h < H_SEP && b.h >= H_SEP {
-            let t = (H_SEP - a.h) / (b.h - a.h).max(1e-9);
-            x_sep_cont = a.x + t * (b.x - a.x);
-            break;
+    if stations
+        .last()
+        .is_some_and(|st| st.turbulent && st.h >= H_SEP)
+    {
+        for k in (1..stations.len()).rev() {
+            let (a, b) = (&stations[k - 1], &stations[k]);
+            if a.h < H_SEP || !a.turbulent || a.x <= 0.3 {
+                let t = ((H_SEP - a.h) / (b.h - a.h).max(1e-9)).clamp(0.0, 1.0);
+                x_sep_cont = a.x + t * (b.x - a.x);
+                break;
+            }
         }
     }
-    let _ = x_sep;
     let x_sep = x_sep_cont;
+
+    let dstar_target = stations
+        .iter()
+        .zip(&carter)
+        .map(|(st, c)| c.map_or(st.delta_star.min(DSTAR_CAP), |d| d.min(DSTAR_CAP_SEPARATED)))
+        .collect();
 
     SurfaceBoundaryLayer {
         stations,
@@ -941,6 +1082,7 @@ fn integrate_surface_bl(
         x_sep,
         cd_surface,
         cdf_surface,
+        dstar_target,
     }
 }
 
@@ -986,33 +1128,4 @@ fn drela_m_h(h: f64) -> f64 {
     let h_c = h.clamp(2.05, 4.0);
     let l_h = (6.54 * h_c - 14.07) / (h_c * h_c);
     (0.058 * (h_c - 4.0).powi(2) / (h_c - 1.0) - 0.068) / l_h.max(0.05)
-}
-
-/// Ludwieg-Tillmann / Green turbulent skin-friction correlation `Cf(Re_theta, H)`.
-#[inline]
-fn ludwieg_tillmann_cf(re_theta: f64, h: f64) -> f64 {
-    let h_c = h.clamp(1.25, 3.2);
-    0.246 * 10.0_f64.powf(-0.678 * h_c) * re_theta.max(100.0).powf(-0.268)
-}
-
-/// Head's entrainment shape factor `H1(H)`.
-#[inline]
-fn head_h1_from_h(h: f64) -> f64 {
-    let h_c = h.clamp(1.25, 3.5);
-    if h_c <= 1.6 {
-        3.3 + 0.8234 * (h_c - 1.1).powf(-1.287)
-    } else {
-        3.3 + 1.5501 * (h_c - 0.6778).powf(-3.064)
-    }
-}
-
-/// Inverse of Head's relation `H(H1)`.
-#[inline]
-fn head_h_from_h1(h1: f64) -> f64 {
-    let h1_c = h1.clamp(3.32, 16.0);
-    if h1_c >= 5.30 {
-        1.1 + ((h1_c - 3.3) / 0.8234).powf(-1.0 / 1.287)
-    } else {
-        0.6778 + ((h1_c - 3.3) / 1.5501).powf(-1.0 / 3.064)
-    }
 }

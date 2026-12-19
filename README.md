@@ -15,11 +15,11 @@ Das Verfahren kombiniert die Stärken zweier klassischer Ansätze:
    - Laminare Grenzschicht nach **Thwaites** mit Hiemenz-Staupunktinitialisierung.
    - **Drela-Giles $e^N$-Hüllkurvenverfahren** zur Vorhersage des natürlichen Tollmien-Schlichting-Umschlags ($N_{\text{crit}}$ frei wählbar) sowie erzwungener Transition (`xtr_top`, `xtr_bot`).
    - **Laminare Ablöseblasen (LSB)**: Automatische Erkennung laminarer Ablösung ($\lambda \le -0{,}090$, $H \ge 3{,}85$) mit Kelvin-Helmholtz-Scherlagenverstärkung und turbulentem Wiederanlegen.
-   - **Entrainment-Verfahren nach Head** (mit Nachlauf/Lag des Entrainment-Beiwerts) für die turbulente Grenzschicht, Skin-Friction nach Ludwieg-Tillmann, **Squire-Young**-Formel für den Nachlauf-Impulsverlust ($C_D$).
+   - Turbulente Grenzschicht mit der **Dissipationsschließung nach Drela & Giles** (Energie-Formfaktor $H^*$, $C_f$, Dissipation $2C_D/H^*$) und **Schubspannungs-Lag-Gleichung** ($C_\tau$), adaptiv unterteilte explizite Integration; **Squire-Young**-Formel für den Nachlauf-Impulsverlust ($C_D$).
 2. **XFOIL-Stil (Viscous-Inviscid Interaction / VII)**:
    - Panelverfahren mit linear verteilter Wirbelbelegung (Stromfunktionsformulierung) mit Kutta-Bedingung und Hinterkanten-Spaltpanel (Wirbel + Quelle) für stumpfe Hinterkanten, gelöst über **`faer`** (`PartialPivLu`).
    - Rückkopplung der Grenzschicht über einen **Verdrängungskörper**: die geglättete Verdrängungsdicke $\delta^*$ wird entlang der Normalen auf die Kontur addiert und die Potentialströmung neu gelöst (unterrelaxierte Fixpunkt-Iteration mit adaptiver Relaxation, gedämpftem Ablösepunkt und nach einigen Iterationen eingefrorenem Umschlagpunkt). Die viskose Auftriebs- und Momentenminderung ergibt sich so direkt aus der Kutta-Bedingung am Verdrängungskörper.
-   - **Hinterkantenablösung**: Ablösepunkt bei $H = 2{,}4$ (Head-Verfahren); der Zirkulationsverlust des abgelösten Gebiets wird mit dem **Kirchhoff-Faktor** $((1+\sqrt{f})/2)^2$, $f = x_{\text{sep}}/c$ erfasst (wie bei Eppler bzw. Beddoes-Leishman), das zugehörige Moment über die Glauert-Klappenanalogie.
+   - **Halb-inverse Grenzschicht im abgelösten Gebiet** (Carter / Le Balleur): stromauf der Ablösung direkt (u_e vorgegeben), ab $H = 2{,}5$ (lokale Umschaltung wie in XFOIL; bei Hinterkantenablösung bereits 0,05c davor) bis zur Hinterkante invers ($\delta^*$ vorgegeben, u_e berechnet; in starker Ablösung wird $H \le 6$ gehalten); $\delta^*$ wird mit der Carter-Regel $\delta^*_{neu} = \delta^*\,u_{e,GS}/u_{e,inv}$ nachgeführt. Der Nachlauf wird über die Hinterkanten-Basisquelle plus Senkenpanels für das Abklingen der Nachlauf-Verdrängungsdicke abgebildet. Auftriebs- und Momentenverlust bei Hinterkantenablösung bis in den Stall ergeben sich damit direkt aus der gekoppelten Lösung (kein empirischer Kirchhoff-Faktor mehr; dieser bleibt nur im einseitigen Modus `EpplerDirect`).
    - **Karman-Tsien**-Kompressibilitätskorrektur für Unterschall-Machzahlen.
    - **Ruderausschläge (Flaps)**: Beliebige Scharnierposition $(x/c, y/t)$ und Klappenwinkel $\delta_f$ mit glatter $C^1$-Hermite-Spaltabrundung (`seal_arc_ext`), gezielter Panel-Verdichtung am Knick und Berechnung des Ruderscharniermoments $C_h$.
 
@@ -35,10 +35,10 @@ Das Verfahren kombiniert die Stärken zweier klassischer Ansätze:
 | :--- | :--- | :--- |
 | **Panel Method** | Einfach | **Lineares Wirbel-Panelverfahren (Stromfunktion)** mit Hinterkanten-Spaltpanel, Kutta-Bedingung und `faer` LU-Solver |
 | **Viskose Grenzschicht** | Nein | **Ja** — vollständige laminare, transitionelle und turbulente Grenzschicht auf Ober- und Unterseite |
-| **Integral Boundary Layer** | Nein | **Ja** — Thwaites (laminar) + Head-Entrainment mit Lag (turbulent) + Squire-Young Nachlaufwiderstand |
+| **Integral Boundary Layer** | Nein | **Ja** — Thwaites (laminar) + Drela-Giles-Dissipationsschließung mit Schubspannungs-Lag (turbulent) + Squire-Young Nachlaufwiderstand |
 | **Transition Prediction** | Nein | **Ja** — Drela-Giles $e^N$-Verfahren ($N_{\text{crit}}$) + erzwungener Umschlag (`xtr_top`, `xtr_bot`) |
 | **Laminar Separation Bubble** | Nein | **Ja** — Modellierung laminarer Ablöseblasen mit KH-Verstärkung und turbulentem Wiederanlegen |
-| **Viscous-Inviscid Coupling** | Nein | **Ja** — Verdrängungskörper-Kopplung ($\delta^*$ auf der Kontur) + Kirchhoff-Hinterkantenablösung |
+| **Viscous-Inviscid Coupling** | Nein | **Ja** — Verdrängungskörper-Kopplung ($\delta^*$ auf der Kontur), halb-inverse Grenzschicht im abgelösten Gebiet, Nachlauf-Senkenpanels |
 | **Ruderausschläge (Flaps)** | Nein | **Ja** — Klappenausschlag mit $C^1$-Spaltabrundung, Scharnier-Repaneling und Scharniermomentenbeiwert $C_h$ |
 | **Polaren-Workflow** | Kein XFOIL-Workflow | **Typ 1** ($Re = \text{const}$), **Typ 2** ($Re\sqrt{C_L} = \text{const}$) und **Typ 3** ($Re \cdot C_L = \text{const}$), parallelisiert via `rayon`, Export als XFOIL-Tabelle, CSV und JSON |
 | **Reynolds- / Mach-Einfluss** | Unvollständig | **Vollständige $Re$-Skalierung** + **Karman-Tsien**-Mach-Korrektur |
@@ -128,25 +128,27 @@ cargo test --release
 | :--- | :--- |
 | `tests/xfoil_comparison.rs` | Saubere Profile NACA 0012, 2412, 4412, 23012 bei Re = 10⁶, α = −8…16° gegen XFOIL-Polaren (airfoiltools.com, Ncrit = 9, Daten in `tests/data/`) |
 | `tests/wide_alpha_verification.rs` | α = −12…16° bei Re = 3·10⁶: Auftriebsanstieg, Widerstandsanstieg, Wandern von Umschlag- und Ablösepunkt, Monotonie, plausibles $C_{L,\max}$ |
-| `tests/flap_verification.rs` | Klappenwirksamkeit τ und $\partial C_m/\partial\delta$ nach Glauert (1927), 0,20c-Klappe nach NACA Rep. 661 (ΔCL, ΔCm, Ch) |
+| `tests/flap_verification.rs` | Klappenwirksamkeit τ und $\partial C_m/\partial\delta$ nach Glauert (1927), 0,20c-Klappe nach NACA Rep. 661 (ΔCL, ΔCm, Ch); Klappen-Sweep (δ = −10…15°): Konvergenz, Cl(α)-Verlauf, viskose Wirksamkeit |
 | `tests/correlation_12_airfoils.rs` | 12 Referenzprofile (Nullauftriebswinkel, Anstieg, Cd-Bereiche, Re- und Klappeneinfluss) |
 
 Abweichung gegenüber XFOIL (Re = 10⁶, `python3 tools/compare_xfoil.py`):
 
 | Profil | RMS ΔCL (\|α\| ≤ 8°) | RMS ΔCD/CD (\|α\| ≤ 8°) | RMS ΔCm (\|α\| ≤ 8°) | ΔCL bei 10…16° |
 | :--- | :---: | :---: | :---: | :---: |
-| NACA 0012 | 0,019 | 10 % | 0,005 | −0,05 … +0,02 |
-| NACA 2412 | 0,019 | 9 % | 0,006 | −0,04 … +0,04 |
-| NACA 4412 | 0,032 | 9 % | 0,008 | +0,05 … +0,08 |
-| NACA 23012 | 0,022 | 12 % | 0,006 | 0,00 (10°), −0,07 (14°), −0,23 (16°, nicht konvergiert) |
+| NACA 0012 | 0,025 | 7 % | 0,005 | +0,01 … +0,05 |
+| NACA 2412 | 0,016 | 8 % | 0,004 | −0,01 … +0,05 |
+| NACA 4412 | 0,028 | 10 % | 0,007 | 0,00 … +0,05 |
+| NACA 23012 | 0,028 | 11 % | 0,005 | −0,04 … +0,04 |
 
-Im Stallbereich (14…16°) liegt CD um 25–50 % über XFOIL (empirischer Ablösewiderstand).
+Im Stallbereich (12…16°) liegt CD um 20–30 % unter XFOIL. Gegenüber der früheren Kirchhoff-Variante sank die RMS-Abweichung von CL bei α = 10…16° von 0,074 auf 0,035.
+
+Klappen (0,25c-Klappe, Re = 10⁶, NACA 0009/0012/2412/4412/23012, δ = −10…+20°, α = −6…14°): 95 % der Punkte konvergieren. Die viskose Klappenwirksamkeit bei α = 0 (bezogen auf den reibungsfreien Auftriebszuwachs) beträgt ≈ 0,94–1,0 bei 5–10° und sinkt durch Ablösung auf der Klappe auf ≈ 0,75–0,85 bei 15° und ≈ 0,75 bei 20° (NACA 4412: 0,75 bei 10°, 0,53 bei 20°). Das entspricht qualitativ den NACA-Messungen an einfachen Spaltklappen.
 
 ### Grenzen des Verfahrens
 
-- Keine simultane Newton-Kopplung wie in XFOIL, sondern eine gedämpfte Fixpunkt-Iteration über den Verdrängungskörper. Bei ausgedehnter Ablösung (Stall) bleibt oft ein kleiner Grenzzyklus; das Ergebnis ist dann der Mittelwert der letzten Iterationen, `converged` ist nur `true`, wenn CL dabei um weniger als 0,02 schwankt.
-- Der abgelöste Bereich wird über den Kirchhoff-Faktor (halb-empirisch) erfasst, nicht über eine inverse Grenzschichtrechnung. $C_{L,\max}$ gewölbter Profile wird bei höheren Reynoldszahlen um bis zu ca. 0,2 überschätzt (NACA 4412, Re = 3·10⁶: 1,84 statt ca. 1,65), Vorderkanten-Stall (z. B. NACA 23012) wird nicht abgebildet.
-- Die viskose Minderung der Klappenwirksamkeit ist bei natürlicher Transition klein (≈ 3 % bei 10°); NACA-Windkanalwerte für abgedichtete Spaltklappen liegen 10–20 % unter der Glauert-Theorie, rustfoil liegt daher am oberen Rand der NACA-Streuung.
+- Keine simultane Newton-Kopplung wie in XFOIL, sondern eine gedämpfte Fixpunkt-Iteration über den Verdrängungskörper. Bei ausgedehnter Ablösung (Stall) bleibt oft ein kleiner Grenzzyklus; das Ergebnis ist dann der Median der letzten 12 Iterationen, `converged` ist nur `true`, wenn CL dabei um weniger als 0,02 schwankt.
+- Die inverse Grenzschicht wird nicht simultan, sondern über die Carter-Nachführung von $\delta^*$ gekoppelt. Bis α ≈ 16° (Re = 10⁶) stimmt CL gut mit XFOIL überein; darüber (tiefer Stall, α ≳ 20°) konvergiert die Iteration meist nicht und die Werte sind unbrauchbar. Bei höheren Reynoldszahlen fehlt ein ausgeprägter Auftriebsabfall nach $C_{L,\max}$ (NACA 4412, Re = 3·10⁶: Plateau ≈ 1,7 bei 13…16°, danach langsamer Anstieg statt Abfall). Vorderkanten-Stall (z. B. NACA 23012) wird nicht abgebildet.
+- Klappen: Wandert der Umschlagpunkt mit α über das Scharnier, springt die Ablösung auf der Klappe; die Polare zeigt dort einen Knick bzw. Auftriebseinbruch von bis zu ≈ 0,05–0,15 (stärker bei 20° und gewölbten Profilen). Bei 15–20° Ausschlag konvergieren einzelne Punkte nicht, und der Auftriebsanstieg oberhalb α ≈ 8° ist bei 20° teils steiler als physikalisch plausibel. Bei kleinen Ausschlägen (≤ 10°) liegt die viskose Minderung der Klappenwirksamkeit (≈ 3–6 %) am oberen Rand der NACA-Streuung.
 - Die Katalogprofile außer NACA (E387, SD7037, Clark Y, FX 63-137, S809, RAE 2822, AG24) sind parametrische Näherungen; für genaue Ergebnisse die Originalkoordinaten als `.dat` laden.
 - Kein Nachlauf-Grenzschichtmodell (der Nachlauf wird über ein Basisquell-Panel an der Hinterkante und Squire-Young erfasst), keine Transsonik (nur Karman-Tsien).
 

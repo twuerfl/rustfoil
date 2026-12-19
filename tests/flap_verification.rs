@@ -21,6 +21,7 @@
 //!      for $|\delta_f| \le 10^\circ$, and further at $|\delta_f| = 15^\circ..20^\circ$
 //!      due to trailing-edge separation.
 
+use rayon::prelude::*;
 use rustfoil::{FlapSpec, OperatingConditions, PanelSolver, SolverMode, builtin_airfoil};
 use std::f64::consts::PI;
 
@@ -232,6 +233,77 @@ fn verify_naca23012_and_naca0009_flap_deflection_sweep_against_naca_reports() {
         }
         println!(
             " --------------------------------------------------------------------------------------------------------"
+        );
+    }
+}
+
+/// Robustness of the coupled solver with deflected flaps (0.25c plain flap, Re = 1e6): the
+/// polars converge, the lift rises with alpha (apart from small steps where transition crosses
+/// the hinge), and the viscous flap
+/// effectiveness (relative to the inviscid lift increment at alpha = 0) lies in the range of
+/// the NACA plain-flap data and decreases with growing deflection.
+#[test]
+fn flap_sweep_converges_with_plausible_effectiveness() {
+    let cond = OperatingConditions {
+        reynolds: 1e6,
+        ..Default::default()
+    };
+    for code in ["0012", "2412", "23012"] {
+        let base = builtin_airfoil(code, 160).unwrap();
+        let clean = PanelSolver::new(base.clone()).unwrap();
+        let cl0_visc = clean.solve_viscous(0.0, &cond).unwrap().cl;
+        let cl0_inv = clean.solve_alpha(0.0, 0.0).cl;
+        let mut ratios = Vec::new();
+        for delta in [-10.0, 5.0, 10.0, 15.0] {
+            let flapped = base
+                .with_flap(
+                    FlapSpec {
+                        hinge_x: 0.75,
+                        hinge_y_frac: 0.5,
+                        deflection_deg: delta,
+                        seal_arc_ext: 0.03,
+                    },
+                    160,
+                )
+                .unwrap();
+            let solver = PanelSolver::new(flapped).unwrap();
+            let results: Vec<_> = (-2..=5)
+                .into_par_iter()
+                .map(|a| solver.solve_viscous(2.0 * a as f64, &cond).unwrap())
+                .collect();
+            let nonconv = results.iter().filter(|r| !r.converged).count();
+            assert!(
+                nonconv <= 1,
+                "NACA {code} delta {delta}: {nonconv} of {} points not converged",
+                results.len()
+            );
+            // A small drop is physical when transition moves upstream across the hinge: the
+            // thicker turbulent boundary layer then separates on the flap.
+            for w in results.windows(2) {
+                assert!(
+                    w[1].cl > w[0].cl - 0.08,
+                    "NACA {code} delta {delta}: lift drops from {:.3} to {:.3} at alpha {}",
+                    w[0].cl,
+                    w[1].cl,
+                    w[1].alpha_deg
+                );
+            }
+            let r0 = &results[2];
+            let ratio = (r0.cl - cl0_visc) / (solver.solve_alpha(0.0, 0.0).cl - cl0_inv);
+            println!(
+                "NACA {code} delta {delta:+5.1}: viscous/inviscid flap effectiveness {ratio:.3}"
+            );
+            assert!(
+                (0.70..=1.05).contains(&ratio),
+                "NACA {code} delta {delta}: effectiveness ratio {ratio:.3}"
+            );
+            ratios.push(ratio);
+        }
+        assert!(
+            ratios[3] < ratios[1],
+            "NACA {code}: effectiveness should decrease from 5 to 15 deg ({:.3} -> {:.3})",
+            ratios[1],
+            ratios[3]
         );
     }
 }

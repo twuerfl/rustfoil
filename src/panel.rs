@@ -65,6 +65,17 @@ pub struct PanelSolver {
     pub node_tangents: Vec<Point2D>,
     /// Panel lengths `ds_j` (`N - 1`).
     pub panel_lengths: Vec<f64>,
+    /// LU factorization of the panel system (for additional right-hand sides).
+    lu: PartialPivLu<f64>,
+}
+
+/// Constant-strength source panel in the field (e.g. along the wake), strength `sigma`
+/// (outflow per unit length and unit free-stream speed).
+#[derive(Debug, Clone, Copy)]
+pub struct SourcePanel {
+    pub p1: Point2D,
+    pub p2: Point2D,
+    pub sigma: f64,
 }
 
 /// Solution of the panel method at a specific angle of attack and Mach number.
@@ -200,7 +211,36 @@ impl PanelSolver {
             node_normals,
             node_tangents,
             panel_lengths,
+            lu,
         })
+    }
+
+    /// Inviscid flow at `alpha_deg` with additional field source panels (e.g. the wake
+    /// displacement); their branch cuts point along each panel's direction `p1 -> p2`, which
+    /// must lead away from the body.
+    pub fn solve_alpha_with_sources(
+        &self,
+        alpha_deg: f64,
+        mach: f64,
+        sources: &[SourcePanel],
+    ) -> InviscidSolution {
+        let n = self.n_nodes;
+        let (sin_a, cos_a) = alpha_deg.to_radians().sin_cos();
+        let mut rhs = Mat::<f64>::zeros(n + 1, 1);
+        for i in 0..n {
+            let p = self.airfoil.points[i];
+            let mut r = p.y * cos_a - p.x * sin_a;
+            for sp in sources {
+                let len = sp.p1.dist(sp.p2).max(1e-12);
+                let dir = ((sp.p2.x - sp.p1.x) / len, (sp.p2.y - sp.p1.y) / len);
+                // Same sign convention as the trailing-edge gap source in `new`
+                r += sp.sigma * source_panel_streamfunction(p, sp.p1, sp.p2, dir) / (2.0 * PI);
+            }
+            rhs[(i, 0)] = r;
+        }
+        let sol = self.lu.solve(&rhs);
+        let gamma: Vec<f64> = (0..n).map(|i| sol[(i, 0)]).collect();
+        self.build_solution(alpha_deg, mach, gamma)
     }
 
     /// Evaluate the inviscid flow at a given angle of attack `alpha_deg` and Mach number.

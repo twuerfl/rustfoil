@@ -15,6 +15,7 @@ pub mod catalog;
 pub mod error;
 pub mod panel;
 pub mod polar;
+mod turbulent;
 
 pub use airfoil::{Airfoil, FlapSpec, Point2D};
 pub use boundary_layer::{

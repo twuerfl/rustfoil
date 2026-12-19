@@ -83,6 +83,14 @@ cargo test --release
 - `tests/flap_verification.rs` — Glauert flap theory and NACA Rep. 661 flap data.
 - `tests/correlation_12_airfoils.rs` — 12 reference airfoils.
 
+Accuracy notes for answering users: in `HybridCoupled` mode the separated region is solved
+with a semi-inverse boundary layer (Drela-Giles turbulent closure, Carter delta* update), so
+Cl agrees with XFOIL to a few hundredths up to about 16 deg at Re 1e6. Deep stall
+(alpha >~ 20 deg) usually does not converge (`converged = false`): do not report those values
+as reliable. Stall Cd is ~20-30 % below XFOIL. Flapped polars (delta -10..20 deg) mostly
+converge; where transition crosses the hinge the lift curve can show a kink/drop of
+0.05-0.15, and single points at 15-20 deg may be flagged non-converged.
+
 ## Python tools (`tools/`)
 
 - `python3 tools/fetch_xfoil_reference.py` — download XFOIL reference polars into `tests/data/`.
