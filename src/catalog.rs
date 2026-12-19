@@ -20,10 +20,7 @@ use std::f64::consts::PI;
 /// - `"RAE2822"`: RAE 2822 supercritical transonic benchmark airfoil
 /// - `"AG24"`: Drela AG24 HLG/F3K low-Re glider airfoil
 pub fn builtin_airfoil(name: &str, n_panels: usize) -> Result<Airfoil> {
-    let key = name
-        .trim()
-        .to_uppercase()
-        .replace([' ', '-', '_'], "");
+    let key = name.trim().to_uppercase().replace([' ', '-', '_'], "");
 
     if let Some(naca_digits) = key.strip_prefix("NACA") {
         return Airfoil::from_naca(naca_digits, n_panels);
@@ -56,15 +53,9 @@ pub fn builtin_airfoil(name: &str, n_panels: usize) -> Result<Airfoil> {
             0.0,
         ),
         "CLARKY" => generate_parametric_foil(
-            "Clark Y",
-            n_panels,
+            "Clark Y", n_panels,
             // t/c = 11.7% at x/c = 0.28, max camber = 3.43% at x/c = 0.42
-            0.1170,
-            0.28,
-            0.0343,
-            0.42,
-            0.0,
-            0.0,
+            0.1170, 0.28, 0.0343, 0.42, 0.0, 0.0,
         ),
         "FX63137" => generate_parametric_foil(
             "Wortmann FX 63-137",
@@ -89,15 +80,9 @@ pub fn builtin_airfoil(name: &str, n_panels: usize) -> Result<Airfoil> {
             -0.12,
         ),
         "RAE2822" => generate_parametric_foil(
-            "RAE 2822",
-            n_panels,
+            "RAE 2822", n_panels,
             // t/c = 12.1% at x/c = 0.37, aft-cambered supercritical section (camber 1.3% at x/c = 0.58)
-            0.1210,
-            0.37,
-            0.0130,
-            0.58,
-            0.25,
-            0.15,
+            0.1210, 0.37, 0.0130, 0.58, 0.25, 0.15,
         ),
         "AG24" | "DRELAAG24" => generate_parametric_foil(
             "Drela AG24",
@@ -119,18 +104,8 @@ pub fn builtin_airfoil(name: &str, n_panels: usize) -> Result<Airfoil> {
 /// Return the list of 12 standard benchmark airfoils for correlation testing.
 pub fn twelve_benchmark_airfoils(n_panels: usize) -> Result<Vec<Airfoil>> {
     let codes = [
-        "0009",
-        "0012",
-        "0015",
-        "2412",
-        "4412",
-        "4415",
-        "23012",
-        "E387",
-        "SD7037",
-        "CLARKY",
-        "FX63-137",
-        "RAE2822",
+        "0009", "0012", "0015", "2412", "4412", "4415", "23012", "E387", "SD7037", "CLARKY",
+        "FX63-137", "RAE2822",
     ];
     codes
         .iter()

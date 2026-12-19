@@ -60,9 +60,9 @@ Run commands from `/home/twuerfl/km-stand`:
   - `airfoil.with_flap(FlapSpec { hinge_x, hinge_y_frac, deflection_deg, seal_arc_ext }, 160)` — deflects a trailing-edge control surface with smooth $C^1$ Hermite seal fairing and hinge panel clustering.
 - `builtin_airfoil(name, n_panels)` & `twelve_benchmark_airfoils(n_panels)` in `rustfoil::catalog`.
 - `PanelSolver`:
-  - `PanelSolver::new(airfoil)` — builds and factorizes the linear-vortex + source streamfunction influence matrices via `faer::linalg::solvers::PartialPivLu`.
+  - `PanelSolver::new(airfoil)` — builds and factorizes the linear-vortex streamfunction influence matrix (with TE gap panel) via `faer::linalg::solvers::PartialPivLu`.
   - `solver.solve_alpha(alpha_deg, mach)` — pure inviscid solution with Karman-Tsien correction.
-  - `solver.solve_viscous(alpha_deg, &cond)` — hybrid Eppler/XFOIL viscous-inviscid coupled solution returning `AeroPointResult` (`cl`, `cd`, `cdf`, `cdp`, `cm`, `ch`, `xtr_top`, `xtr_bot`, `xsep_top`, `xsep_bot`, `upper_bl`, `lower_bl`, `cp`).
+  - `solver.solve_viscous(alpha_deg, &cond)` — Eppler-style boundary layer + displacement-body viscous-inviscid coupling returning `AeroPointResult` (`cl`, `cd`, `cdf`, `cdp`, `cm`, `ch`, `xtr_top`, `xtr_bot`, `xsep_top`, `xsep_bot`, `upper_bl`, `lower_bl`, `cp`).
   - `solver.solve_viscous_cl(target_cl, &cond)` — target-$C_L$ viscous solver.
 - `Polar`:
   - `Polar::sweep_alpha(&airfoil, &cond, start, end, step)` — parallelized via `rayon`.
@@ -71,7 +71,22 @@ Run commands from `/home/twuerfl/km-stand`:
 
 ## Verification
 
-Always run the unit and 12-airfoil correlation test suite after modifying aerodynamic or boundary-layer routines:
+Always run the full test suite after modifying aerodynamic or boundary-layer routines
+(release mode is much faster):
 ```bash
-cargo test
+cargo test --release
 ```
+- `tests/xfoil_comparison.rs` — clean polars of NACA 0012/2412/4412/23012 vs. XFOIL (Re 1e6,
+  reference CSVs in `tests/data/`).
+- `tests/wide_alpha_verification.rs` — -12..16 deg plausibility (lift slope, drag rise,
+  transition / separation movement, Cl_max) at Re 3e6.
+- `tests/flap_verification.rs` — Glauert flap theory and NACA Rep. 661 flap data.
+- `tests/correlation_12_airfoils.rs` — 12 reference airfoils.
+
+## Python tools (`tools/`)
+
+- `python3 tools/fetch_xfoil_reference.py` — download XFOIL reference polars into `tests/data/`.
+- `python3 tools/compare_xfoil.py` — table + RMS deviations rustfoil vs. XFOIL.
+- `uv run tools/plot_example.py` — example figure `docs/example.png` (matplotlib via uv).
+
+Put new Python helper scripts into `tools/` as well.

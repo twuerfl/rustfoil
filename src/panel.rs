@@ -12,6 +12,43 @@ use faer::linalg::solvers::{PartialPivLu, Solve};
 use serde::{Deserialize, Serialize};
 use std::f64::consts::PI;
 
+/// Smallest trailing-edge gap (in chord units) used by the panel system. Sharp or nearly
+/// sharp trailing edges make the collocation rows of the two TE nodes linearly dependent,
+/// so they are opened symmetrically to this gap (0.05 % chord, aerodynamically negligible).
+const MIN_TE_GAP: f64 = 5e-4;
+
+/// Trailing-edge gaps below this size (in chord units) are treated as sharp.
+const TE_SHARP_GAP: f64 = 1e-6;
+
+/// Open a sharp (or nearly sharp) trailing edge to `MIN_TE_GAP` by moving both TE nodes
+/// apart, normal to the trailing-edge bisector.
+fn open_sharp_trailing_edge(airfoil: &mut Airfoil) {
+    let n = airfoil.points.len();
+    let p_up = airfoil.points[0];
+    let p_lo = airfoil.points[n - 1];
+    let gap = p_up.dist(p_lo);
+    if gap >= MIN_TE_GAP {
+        return;
+    }
+    // Downstream bisector of the two TE panels
+    let t_up = (p_up.x - airfoil.points[1].x, p_up.y - airfoil.points[1].y);
+    let t_lo = (
+        p_lo.x - airfoil.points[n - 2].x,
+        p_lo.y - airfoil.points[n - 2].y,
+    );
+    let l_up = t_up.0.hypot(t_up.1).max(1e-12);
+    let l_lo = t_lo.0.hypot(t_lo.1).max(1e-12);
+    let bx = t_up.0 / l_up + t_lo.0 / l_lo;
+    let by = t_up.1 / l_up + t_lo.1 / l_lo;
+    let bl = bx.hypot(by).max(1e-12);
+    // Normal to the bisector, pointing to the upper side
+    let (nx, ny) = (-by / bl, bx / bl);
+    let half = 0.5 * (MIN_TE_GAP - gap);
+    airfoil.points[0] = Point2D::new(p_up.x + half * nx, p_up.y + half * ny);
+    airfoil.points[n - 1] = Point2D::new(p_lo.x - half * nx, p_lo.y - half * ny);
+    airfoil.update_metrics();
+}
+
 /// Precomputed aerodynamic influence matrices for an `Airfoil` geometry.
 #[derive(Debug, Clone)]
 pub struct PanelSolver {
@@ -22,10 +59,6 @@ pub struct PanelSolver {
     pub gamma_0: Vec<f64>,
     /// Fundamental inviscid solution `gamma_90` for `alpha = 90 deg` (u_inf = 0, v_inf = 1).
     pub gamma_90: Vec<f64>,
-    /// Viscous source-to-vorticity influence matrix `d_gamma[i] / d_sigma[j]` (`N x N_panels`).
-    /// Used in the coupled VII (XFOIL-style) solver to update edge velocity `u_e`
-    /// when the wall transpiration `sigma = d(u_e * delta*)/ds` changes.
-    pub dgamma_dsigma: Mat<f64>,
     /// Outward unit normals at each node.
     pub node_normals: Vec<Point2D>,
     /// Tangential unit vectors along increasing `s` at each node.
@@ -58,8 +91,9 @@ pub struct InviscidSolution {
 
 impl PanelSolver {
     /// Construct and factorize the streamfunction linear-vortex panel system for `airfoil` using `faer`.
-    pub fn new(airfoil: Airfoil) -> Result<Self> {
+    pub fn new(mut airfoil: Airfoil) -> Result<Self> {
         let n = airfoil.points.len();
+        open_sharp_trailing_edge(&mut airfoil);
         let n_panels = n - 1;
         let sys_dim = n + 1; // N node vortex strengths gamma_0..gamma_{N-1} + streamfunction Psi_0
 
@@ -93,105 +127,76 @@ impl PanelSolver {
             node_tangents[i] = Point2D::new(ny / norm, -nx / norm);
         }
 
-        // System matrix A (sys_dim x sys_dim) and source RHS matrix B_rhs (sys_dim x n_panels)
+        // System: rows 0..N-1 are streamfunction collocation at the nodes
+        //   sum_j K_ij gamma_j - Psi_0 = y_i cos(alpha) - x_i sin(alpha),
+        // with K_ij = +1/(2 pi) * integral(shape_j * ln r) (the negative of the physical vortex
+        // streamfunction, so Psi_0 enters with its sign absorbed), row N is the Kutta condition.
         let mut a_mat = Mat::<f64>::zeros(sys_dim, sys_dim);
-        let mut b_rhs = Mat::<f64>::zeros(sys_dim, n_panels);
+
+        // Trailing-edge gap panel (from node N-1 to node 0). The base flow leaving the gap has the
+        // mean TE velocity u_te = 0.5 * (gamma_{N-1} - gamma_0) along the wake bisector; its
+        // components tangential / normal to the gap give a constant vortex and source sheet.
+        let p_te_lo = airfoil.points[n - 1];
+        let p_te_up = airfoil.points[0];
+        let te_gap = p_te_lo.dist(p_te_up);
+        let bx = -panel_tangents[0].x + panel_tangents[n_panels - 1].x;
+        let by = -panel_tangents[0].y + panel_tangents[n_panels - 1].y;
+        let b_norm = bx.hypot(by).max(1e-12);
+        let (tbx, tby) = (bx / b_norm, by / b_norm);
+        let gx = (p_te_up.x - p_te_lo.x) / te_gap.max(1e-12);
+        let gy = (p_te_up.y - p_te_lo.y) / te_gap.max(1e-12);
+        let sds = gx * tbx + gy * tby;
+        let scs = (gx * tby - gy * tbx).abs();
 
         for i in 0..n {
             let pi = airfoil.points[i];
-            // Source streamfunction \Psi_sigma = +1/(2*pi) \int_0^{s_len} \arctan2(...)
-            // In our system A * gamma - Psi_0 = rhs, an outward source \sigma > 0 adds +psi_sigma on the RHS:
             for j in 0..n_panels {
-                let p1 = airfoil.points[j];
-                let p2 = airfoil.points[j + 1];
-                let (psi_g1, psi_g2, psi_sigma) =
-                    panel_streamfunction_influence(pi, p1, p2, i == j, i == j + 1);
+                let (psi_g1, psi_g2) = vortex_panel_influence(
+                    pi,
+                    airfoil.points[j],
+                    airfoil.points[j + 1],
+                    i == j,
+                    i == j + 1,
+                );
                 a_mat[(i, j)] += psi_g1;
                 a_mat[(i, j + 1)] += psi_g2;
-                b_rhs[(i, j)] = psi_sigma;
             }
 
-            // Trailing edge panel (from N-1 to 0) if TE has finite thickness gap
-            let p_te_lo = airfoil.points[n - 1];
-            let p_te_up = airfoil.points[0];
-            let te_gap = p_te_lo.dist(p_te_up);
-            if te_gap > 1e-7 {
-                // Unit tangent vectors pointing downstream along upper and lower TE panels
-                let tx_up = -panel_tangents[0].x;
-                let ty_up = -panel_tangents[0].y;
-                let tx_lo = panel_tangents[n_panels - 1].x;
-                let ty_lo = panel_tangents[n_panels - 1].y;
-                let bx = tx_up + tx_lo;
-                let by = ty_up + ty_lo;
-                let b_norm = bx.hypot(by).max(1e-12);
-                let t_bis = Point2D::new(bx / b_norm, by / b_norm);
-
-                let sx_te = (p_te_up.x - p_te_lo.x) / te_gap;
-                let sy_te = (p_te_up.y - p_te_lo.y) / te_gap;
-                // Outward normal of TE panel (from lower TE N-1 to upper TE 0) is (sy_te, -sx_te).
-                // Dot product of TE outward normal with wake bisector t_bis:
-                let scs = sy_te * t_bis.x - sx_te * t_bis.y;
-                // Tangential component of wake bisector along TE panel:
-                let sds = sx_te * t_bis.x + sy_te * t_bis.y;
-
-                let (g1, g2, psi_src_te) =
-                    panel_streamfunction_influence(pi, p_te_lo, p_te_up, i == n - 1, i == 0);
+            if te_gap > TE_SHARP_GAP {
+                let (g1, g2) = vortex_panel_influence(pi, p_te_lo, p_te_up, i == n - 1, i == 0);
                 let psi_vort_te = g1 + g2;
-                a_mat[(i, 0)] += -0.5 * scs * psi_src_te - 0.5 * sds * psi_vort_te;
-                a_mat[(i, n - 1)] += 0.5 * scs * psi_src_te + 0.5 * sds * psi_vort_te;
+                // Physical source streamfunction sigma/(2 pi) * phi enters with a minus sign
+                // (same convention as the vortex kernel); the branch cut of phi points downstream.
+                let psi_src_te =
+                    -source_panel_streamfunction(pi, p_te_lo, p_te_up, (tbx, tby)) / (2.0 * PI);
+                a_mat[(i, n - 1)] += 0.5 * (sds * psi_vort_te + scs * psi_src_te);
+                a_mat[(i, 0)] -= 0.5 * (sds * psi_vort_te + scs * psi_src_te);
             }
 
-            // Unknown internal streamfunction -Psi_0
             a_mat[(i, n)] = -1.0;
         }
 
-        // Kutta condition at trailing edge: gamma_0 + gamma_{N-1} = 0
+        // Kutta condition: equal TE velocities on both sides, gamma_0 + gamma_{N-1} = 0
         a_mat[(n, 0)] = 1.0;
         a_mat[(n, n - 1)] = 1.0;
-
-        // Avoid poorly conditioned interior rows near a very sharp trailing edge:
-        // Replace row N-1 with a smooth third-difference condition on gamma near the lower TE
-        // AND only when the TE is nearly closed; otherwise use exact collocation.
-        let sharp_te = airfoil.points[n - 1].dist(airfoil.points[0]) < 1e-4 && n >= 6;
-        if sharp_te {
-            for j in 0..sys_dim {
-                a_mat[(n - 1, j)] = 0.0;
-            }
-            for j in 0..n_panels {
-                b_rhs[(n - 1, j)] = 0.0;
-            }
-            a_mat[(n - 1, n - 1)] = 1.0;
-            a_mat[(n - 1, n - 2)] = -2.0;
-            a_mat[(n - 1, n - 3)] = 1.0;
-        }
 
         let lu = PartialPivLu::new(a_mat.as_ref());
 
         let mut rhs_0_90 = Mat::<f64>::zeros(sys_dim, 2);
         for i in 0..n {
-            if sharp_te && i == n - 1 {
-                rhs_0_90[(i, 0)] = 0.0;
-                rhs_0_90[(i, 1)] = 0.0;
-            } else {
-                rhs_0_90[(i, 0)] = airfoil.points[i].y;
-                rhs_0_90[(i, 1)] = -airfoil.points[i].x;
-            }
+            rhs_0_90[(i, 0)] = airfoil.points[i].y;
+            rhs_0_90[(i, 1)] = -airfoil.points[i].x;
         }
         let sol_0_90 = lu.solve(&rhs_0_90);
 
         let gamma_0: Vec<f64> = (0..n).map(|i| sol_0_90[(i, 0)]).collect();
         let gamma_90: Vec<f64> = (0..n).map(|i| sol_0_90[(i, 1)]).collect();
 
-        // Solve for all viscous source influence columns at once using faer's multi-RHS LU solve
-        let dsol = lu.solve(&b_rhs);
-        let dgamma_dsigma = Mat::from_fn(n, n_panels, |i, j| dsol[(i, j)]);
-
         Ok(Self {
             airfoil,
             n_nodes: n,
             gamma_0,
             gamma_90,
-            dgamma_dsigma,
             node_normals,
             node_tangents,
             panel_lengths,
@@ -203,33 +208,12 @@ impl PanelSolver {
         let alpha_rad = alpha_deg.to_radians();
         let (sin_a, cos_a) = alpha_rad.sin_cos();
 
-        let mut gamma = vec![0.0; self.n_nodes];
-        for i in 0..self.n_nodes {
-            gamma[i] = cos_a * self.gamma_0[i] + sin_a * self.gamma_90[i];
-        }
-
-        self.build_solution(alpha_deg, mach, gamma)
-    }
-
-    /// Evaluate the flow with an additional wall transpiration source distribution `sigma`
-    /// (`N - 1` panel source strengths `d(u_e * delta*)/ds`).
-    pub fn solve_with_transpiration(
-        &self,
-        alpha_deg: f64,
-        mach: f64,
-        sigma: &[f64],
-    ) -> InviscidSolution {
-        let alpha_rad = alpha_deg.to_radians();
-        let (sin_a, cos_a) = alpha_rad.sin_cos();
-
-        let mut gamma = vec![0.0; self.n_nodes];
-        for i in 0..self.n_nodes {
-            let mut g = cos_a * self.gamma_0[i] + sin_a * self.gamma_90[i];
-            for (j, &sig_j) in sigma.iter().enumerate() {
-                g += self.dgamma_dsigma[(i, j)] * sig_j;
-            }
-            gamma[i] = g;
-        }
+        let gamma: Vec<f64> = self
+            .gamma_0
+            .iter()
+            .zip(&self.gamma_90)
+            .map(|(g0, g90)| cos_a * g0 + sin_a * g90)
+            .collect();
 
         self.build_solution(alpha_deg, mach, gamma)
     }
@@ -253,12 +237,7 @@ impl PanelSolver {
     }
 
     /// Construct pressure coefficients, stagnation point, Cl, Cm_c/4, and flap Ch from `gamma`.
-    pub fn build_solution(
-        &self,
-        alpha_deg: f64,
-        mach: f64,
-        gamma: Vec<f64>,
-    ) -> InviscidSolution {
+    pub fn build_solution(&self, alpha_deg: f64, mach: f64, gamma: Vec<f64>) -> InviscidSolution {
         let n = self.n_nodes;
         let m_clamped = mach.clamp(0.0, 0.85);
         let beta = (1.0 - m_clamped * m_clamped).sqrt();
@@ -293,8 +272,7 @@ impl PanelSolver {
                 } else {
                     let dg = gamma[i + 1] - gamma[i];
                     let frac = (-gamma[i] / dg).clamp(0.0, 1.0);
-                    stag_s =
-                        self.airfoil.s[i] + frac * (self.airfoil.s[i + 1] - self.airfoil.s[i]);
+                    stag_s = self.airfoil.s[i] + frac * (self.airfoil.s[i + 1] - self.airfoil.s[i]);
                     stag_index = i;
                 }
                 break;
@@ -355,88 +333,100 @@ impl PanelSolver {
     }
 }
 
-/// Compute streamfunction influence at collocation point `p` from a flat panel `p1 -> p2`
-/// with linear vorticity `gamma(s)` (nodal values `gamma_1`, `gamma_2`) and constant source `sigma`.
-///
-/// Returns `(psi_gamma1, psi_gamma2, psi_sigma)`.
-fn panel_streamfunction_influence(
+/// Streamfunction influence coefficients at field point `p` of a flat panel `p1 -> p2` carrying a
+/// linearly varying vortex sheet (nodal strengths `gamma_1`, `gamma_2`):
+/// `+1/(2 pi) * integral(shape_k(xi) * ln r) dxi`, returned as `(coef_gamma1, coef_gamma2)`.
+fn vortex_panel_influence(
     p: Point2D,
     p1: Point2D,
     p2: Point2D,
     is_node1: bool,
     is_node2: bool,
-) -> (f64, f64, f64) {
+) -> (f64, f64) {
     let dx = p2.x - p1.x;
     let dy = p2.y - p1.y;
     let s_len = dx.hypot(dy).max(1e-14);
     let sx = dx / s_len;
     let sy = dy / s_len;
 
-    // Local panel coordinates:
-    // Let xi in [0, s_len] be distance along panel from p1 to p2.
-    // Let (xp, yp) be coordinates of field point p in the panel frame:
-    //   xp = (p - p1) . t_panel
-    //   yp = (p - p1) . n_inward = -(p - p1) . n_outward
+    // Panel frame: xi in [0, s_len] along the panel, (xp, yp) = field point, yp along the
+    // left (for a CCW contour: inward) normal.
     let rx = p.x - p1.x;
     let ry = p.y - p1.y;
     let xp = rx * sx + ry * sy;
-    let yp = -rx * sy + ry * sx; // inward normal coordinate
+    let yp = -rx * sy + ry * sx;
 
-    let d1 = xp; // xp - 0
-    let d2 = xp - s_len; // xp - s_len
-
+    let d1 = xp;
+    let d2 = xp - s_len;
     let r1_sq = d1 * d1 + yp * yp;
     let r2_sq = d2 * d2 + yp * yp;
 
-    let ln_r1 = if is_node1 || r1_sq < 1e-24 {
-        0.0
+    let (ln_r1, theta1) = if is_node1 || r1_sq < 1e-24 {
+        (0.0, 0.0)
     } else {
-        0.5 * r1_sq.ln()
+        (0.5 * r1_sq.ln(), yp.atan2(-d1))
     };
-    let ln_r2 = if is_node2 || r2_sq < 1e-24 {
-        0.0
+    let (ln_r2, theta2) = if is_node2 || r2_sq < 1e-24 {
+        (0.0, 0.0)
     } else {
-        0.5 * r2_sq.ln()
-    };
-
-    let theta1 = if is_node1 || r1_sq < 1e-24 {
-        0.0
-    } else {
-        yp.atan2(-d1)
-    };
-    let theta2 = if is_node2 || r2_sq < 1e-24 {
-        0.0
-    } else {
-        yp.atan2(-d2)
+        (0.5 * r2_sq.ln(), yp.atan2(-d2))
     };
 
-    // Exact integrals over xi in [0, s_len]:
-    // Let u = xi - xp, so u in [-d1, -d2] where d1 = xp, d2 = xp - s_len.
-    // Since \int ln(sqrt(u^2 + yp^2)) du = u * ln(r) - u + yp * atan2(u, yp),
-    // and atan2(u, yp) + atan2(yp, u) = pi/2 (so differences of atan2(u, yp) equal differences of -atan2(yp, u)),
-    // evaluating from u = -d1 to u = -d2 gives:
-    //   I0 = \int_0^{s_len} ln(r) d\xi
-    //      = d1 * ln(r1) - d2 * ln(r2) - s_len + yp * (atan2(yp, -d1) - atan2(yp, -d2))
-    //   I1 = \int_0^{s_len} (\xi - xp) * ln(r) d\xi
-    //      = 0.5 * (r2_sq * ln(r2) - r1_sq * ln(r1)) - 0.25 * (d2^2 - d1^2)
-    //   \int_0^{s_len} \xi * ln(r) d\xi = xp * I0 + I1
+    // With u = xi - xp running from -d1 to -d2:
+    //   I0  = integral(ln r) dxi        = d1 ln r1 - d2 ln r2 - s_len + yp (theta1 - theta2)
+    //   I1  = integral(u ln r) dxi      = 0.5 (r2^2 ln r2 - r1^2 ln r1) - 0.25 (d2^2 - d1^2)
+    //   Ixi = integral(xi ln r) dxi     = xp I0 + I1
+    // (theta1 - theta2 is the angle subtended by the panel; its branch cut lies on the panel.)
     let i0 = d1 * ln_r1 - d2 * ln_r2 - s_len + yp * (theta1 - theta2);
     let i1 = 0.5 * (r2_sq * ln_r2 - r1_sq * ln_r1) - 0.25 * (d2 * d2 - d1 * d1);
     let i_xi = xp * i0 + i1;
 
-    // Since \Psi_vortex = +1/(2*pi) \int_0^{s_len} \gamma(\xi) \ln(1/r) d\xi = -1/(2*pi) \int_0^{s_len} \gamma(\xi) \ln(r) d\xi
-    // for a clockwise vortex (as in standard airfoil coordinates where s runs from Lower TE -> LE -> Upper TE),
-    // whereas here our contour runs CCW (Upper TE -> LE -> Lower TE) and \gamma_i is the tangential velocity u_e
-    // in the +s direction (so \gamma < 0 on upper surface and \gamma > 0 on lower surface, meaning a positive lift
-    // circulation corresponds to \oint \gamma ds < 0!).
-    // Therefore, \Psi_vortex = +1/(2*pi) \int_0^{s_len} \gamma(\xi) \ln(r) d\xi:
     let inv_2pi = 1.0 / (2.0 * PI);
-    let psi_gamma1 = inv_2pi * (i0 - i_xi / s_len);
-    let psi_gamma2 = inv_2pi * (i_xi / s_len);
+    (inv_2pi * (i0 - i_xi / s_len), inv_2pi * (i_xi / s_len))
+}
 
-    // Source streamfunction \Psi_sigma:
-    // Using the inward angle theta1, theta2 = atan2(yp, -d) which is continuous across the interior (yp > 0):
-    let psi_sigma = inv_2pi * (d1 * theta1 - d2 * theta2 + yp * (ln_r2 - ln_r1));
-
-    (psi_gamma1, psi_gamma2, psi_sigma)
+/// `integral(phi) dxi` over a constant-strength source panel `p1 -> p2`, where `phi` is the polar
+/// angle of `p - q(xi)`. The angle is measured so that its branch cut points along `downstream`
+/// (into the wake), away from every collocation point on the body. Constant offsets of `phi`
+/// are absorbed by the unknown body streamfunction.
+fn source_panel_streamfunction(
+    p: Point2D,
+    p1: Point2D,
+    p2: Point2D,
+    downstream: (f64, f64),
+) -> f64 {
+    // 8-point Gauss-Legendre; the integrand is bounded (an angle), also at the panel ends.
+    const GX: [f64; 8] = [
+        -0.960_289_856_497_536,
+        -0.796_666_477_413_627,
+        -0.525_532_409_916_329,
+        -0.183_434_642_495_650,
+        0.183_434_642_495_650,
+        0.525_532_409_916_329,
+        0.796_666_477_413_627,
+        0.960_289_856_497_536,
+    ];
+    const GW: [f64; 8] = [
+        0.101_228_536_290_376,
+        0.222_381_034_453_374,
+        0.313_706_645_877_887,
+        0.362_683_783_378_362,
+        0.362_683_783_378_362,
+        0.313_706_645_877_887,
+        0.222_381_034_453_374,
+        0.101_228_536_290_376,
+    ];
+    let len = p1.dist(p2);
+    // Reference direction: upstream, so phi = +-pi exactly on the downstream ray.
+    let (ux, uy) = (-downstream.0, -downstream.1);
+    let mut sum = 0.0;
+    for k in 0..8 {
+        let t = 0.5 * (GX[k] + 1.0);
+        let qx = p1.x + t * (p2.x - p1.x);
+        let qy = p1.y + t * (p2.y - p1.y);
+        let (rx, ry) = (p.x - qx, p.y - qy);
+        let phi = (ux * ry - uy * rx).atan2(ux * rx + uy * ry);
+        sum += 0.5 * GW[k] * phi;
+    }
+    sum * len
 }

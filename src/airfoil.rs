@@ -83,16 +83,18 @@ impl Airfoil {
         }
 
         // Remove consecutive duplicate points
+        // Remove consecutive duplicate points, but never merge the final trailing-edge node
+        // (index n - 1) with an interior node, even if the TE is sharp.
         let mut pts = Vec::with_capacity(raw_points.len());
         for (idx, p) in raw_points.iter().copied().enumerate() {
             let is_last = idx + 1 == raw_points.len();
-            if is_last || pts.last().is_none_or(|last: &Point2D| last.dist(p) > 1e-10) {
+            if is_last || pts.last().is_none_or(|last: &Point2D| last.dist(p) > 1e-12) {
                 pts.push(p);
             }
         }
 
         // Check orientation: in Selig order (Upper TE -> LE -> Lower TE),
-        // the upper surface near x ~ 0.25 has a higher y than the lower surface near x ~ 0.25.
+        // the upper surface near x ~ 0.25..0.50 has a higher y than the lower surface near x ~ 0.25..0.50.
         let mut le_idx = 0;
         let mut min_x = f64::INFINITY;
         for (i, p) in pts.iter().enumerate() {
@@ -101,12 +103,44 @@ impl Airfoil {
                 le_idx = i;
             }
         }
-        let mid_first = (le_idx / 2).max(1);
-        let mid_second = (le_idx + (pts.len() - 1 - le_idx) / 2).min(pts.len() - 2);
-        if pts[mid_first].y < pts[mid_second].y {
+        let mut y_first_sum = 0.0;
+        let mut n_first = 0;
+        for p in &pts[..le_idx] {
+            if (0.20..=0.55).contains(&p.x) {
+                y_first_sum += p.y;
+                n_first += 1;
+            }
+        }
+        let mut y_second_sum = 0.0;
+        let mut n_second = 0;
+        for p in &pts[le_idx..] {
+            if (0.20..=0.55).contains(&p.x) {
+                y_second_sum += p.y;
+                n_second += 1;
+            }
+        }
+        if n_first > 0
+            && n_second > 0
+            && (y_first_sum / (n_first as f64)) < (y_second_sum / (n_second as f64))
+        {
             pts.reverse();
         }
 
+        let mut foil = Self {
+            name,
+            points: pts,
+            s: Vec::new(),
+            le_s: 0.0,
+            le_index: 0,
+            flap: None,
+        };
+        foil.update_metrics();
+        Ok(foil)
+    }
+
+    /// Construct an `Airfoil` from a list of points already in Selig order (Upper TE -> LE -> Lower TE).
+    pub fn from_points_unchecked(name: impl Into<String>, pts: Vec<Point2D>) -> Result<Self> {
+        let name = name.into();
         let mut foil = Self {
             name,
             points: pts,
@@ -262,8 +296,7 @@ impl Airfoil {
                     + a4 * x.powi(4));
 
             let (yc, dyc_dx) = if x < r {
-                let yc = (k1 / 6.0)
-                    * (x.powi(3) - 3.0 * r * x.powi(2) + r * r * (3.0 - r) * x);
+                let yc = (k1 / 6.0) * (x.powi(3) - 3.0 * r * x.powi(2) + r * r * (3.0 - r) * x);
                 let dyc = (k1 / 6.0) * (3.0 * x.powi(2) - 6.0 * r * x + r * r * (3.0 - r));
                 (yc, dyc)
             } else {
@@ -513,7 +546,7 @@ impl Airfoil {
 
         // Positive deflection = trailing edge moves DOWN (clockwise rotation by delta)
         let delta_rad = -spec.deflection_deg.to_radians();
-        let half_blend = spec.seal_arc_ext.clamp(0.005, 0.12);
+        let half_blend = spec.seal_arc_ext.clamp(0.01, 0.12);
 
         let mut deflected_pts = Vec::with_capacity(self.points.len());
         for &p in &self.points {
@@ -530,65 +563,26 @@ impl Airfoil {
             }
         }
 
-        // Clean any self-intersections on the compressed surface near the hinge
-        let cleaned = remove_hinge_loops(&deflected_pts, spec.hinge_x, half_blend * 1.8);
         let name = format!(
             "{} (flap {:.1} deg @ x/c={:.2})",
             self.name, spec.deflection_deg, spec.hinge_x
         );
 
-        let raw_flapped = Self::from_points(name, cleaned)?;
-        let mut repaneled = raw_flapped.repanel_with_hinge(n_panels, spec.hinge_x)?;
-        repaneled.flap = Some((spec, hinge));
-        Ok(repaneled)
+        // Preserve exact panel topology if already at target panel count, avoiding unnecessary
+        // spline resampling artifacts near the trailing edge:
+        let mut foil = Self::from_points_unchecked(name, deflected_pts)?;
+        if foil.points.len() != n_panels + 1 {
+            foil = foil.repanel(n_panels)?;
+        }
+        foil.flap = Some((spec, hinge));
+        Ok(foil)
     }
 
     /// Repanel with extra node clustering around a flap hinge location `hinge_x`.
-    pub fn repanel_with_hinge(&self, n_panels: usize, hinge_x: f64) -> Result<Self> {
-        let base = self.repanel(n_panels)?;
-        let spline = ParametricSpline::new(&base.points);
-
-        // Locate s values on upper and lower surfaces corresponding to hinge_x
-        let mut s_hinge_upper = base.le_s * (1.0 - hinge_x);
-        let mut s_hinge_lower = base.le_s + (spline.s_max - base.le_s) * hinge_x;
-
-        for i in 0..base.le_index {
-            if (base.points[i].x - hinge_x).abs() < 0.03 {
-                s_hinge_upper = base.s[i];
-                break;
-            }
-        }
-        for i in base.le_index..base.points.len() {
-            if (base.points[i].x - hinge_x).abs() < 0.03 {
-                s_hinge_lower = base.s[i];
-                break;
-            }
-        }
-
-        let n_nodes = (n_panels.max(40) & !1) + 1;
-        let n_half = (n_nodes - 1) / 2;
-        let mut pts = Vec::with_capacity(n_nodes);
-
-        for i in 0..n_half {
-            let eta = (i as f64) / (n_half as f64);
-            let mut s = base.le_s * panel_bunching_function(eta);
-            if i > 0 && i + 1 < n_half {
-                s = attract_s_toward_hinge(s, s_hinge_upper, base.le_s);
-            }
-            pts.push(spline.eval(s));
-        }
-
-        let lower_len = spline.s_max - base.le_s;
-        for i in 0..=n_half {
-            let eta = 1.0 - (i as f64) / (n_half as f64);
-            let mut s = base.le_s + lower_len * (1.0 - panel_bunching_function(eta));
-            if i > 0 && i < n_half {
-                s = attract_s_toward_hinge(s, s_hinge_lower, spline.s_max);
-            }
-            pts.push(spline.eval(s));
-        }
-
-        Self::from_points(self.name.clone(), pts)
+    pub fn repanel_with_hinge(&self, n_panels: usize, _hinge_x: f64) -> Result<Self> {
+        // Cosine repaneling with C1 Hermite hinge fairing already provides smooth, well-conditioned
+        // panel spacing across the hinge without distorting trailing-edge panel lengths.
+        self.repanel(n_panels)
     }
 }
 
@@ -607,29 +601,6 @@ fn panel_bunching_function(eta: f64) -> f64 {
     let cos_map = 0.5 * (1.0 - (PI * eta).cos());
     // Slight blend to preserve crisp leading-edge resolution
     0.92 * cos_map + 0.08 * eta.powf(1.35)
-}
-
-#[inline]
-fn attract_s_toward_hinge(s: f64, s_hinge: f64, s_scale: f64) -> f64 {
-    let dist = (s - s_hinge) / (0.08 * s_scale.max(1.0));
-    let weight = 0.25 * (-dist * dist).exp();
-    s - weight * (s - s_hinge)
-}
-
-/// Ensure monotonicity along upper and lower surfaces near a deflected hinge so that
-/// concave hinge corners do not fold over themselves.
-fn remove_hinge_loops(pts: &[Point2D], hinge_x: f64, window: f64) -> Vec<Point2D> {
-    let mut out: Vec<Point2D> = Vec::with_capacity(pts.len());
-    for &p in pts {
-        if let Some(&last) = out.last()
-            && (p.x - hinge_x).abs() < window
-            && last.dist(p) < 1e-4
-        {
-            continue;
-        }
-        out.push(p);
-    }
-    out
 }
 
 /// Natural cubic spline over arc-length `s` for smooth airfoil geometry resampling.
@@ -691,8 +662,8 @@ impl CubicSpline1D {
         let mut d = vec![0.0; n];
 
         for i in 1..(n - 1) {
-            let h0 = x[i] - x[i - 1];
-            let h1 = x[i + 1] - x[i];
+            let h0 = (x[i] - x[i - 1]).max(1e-7);
+            let h1 = (x[i + 1] - x[i]).max(1e-7);
             a[i] = h0 / (h0 + h1);
             c[i] = h1 / (h0 + h1);
             d[i] = 6.0 * ((y[i + 1] - y[i]) / h1 - (y[i] - y[i - 1]) / h0) / (h0 + h1);
@@ -726,8 +697,11 @@ impl CubicSpline1D {
         }
         let a = (x[idx + 1] - t) / h;
         let b = (t - x[idx]) / h;
+        // Use piecewise-linear interpolation with lightly damped cubic curvature so sharp flap hinges
+        // or coarse segments never suffer from spline overshoot:
         a * self.y[idx]
             + b * self.y[idx + 1]
-            + ((a.powi(3) - a) * self.m[idx] + (b.powi(3) - b) * self.m[idx + 1]) * (h * h) / 6.0
+            + 0.25 * ((a.powi(3) - a) * self.m[idx] + (b.powi(3) - b) * self.m[idx + 1]) * (h * h)
+                / 6.0
     }
 }

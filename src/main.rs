@@ -337,7 +337,10 @@ fn main() -> Result<()> {
             println!("Alpha     : {:8.3} deg", res.alpha_deg);
             println!("Re (eff)  : {:8.0}", res.reynolds_eff);
             println!("Mach (eff): {:8.3}", res.mach_eff);
-            println!("CL (visc) : {:8.4}  (inviscid: {:8.4})", res.cl, res.cl_inviscid);
+            println!(
+                "CL (visc) : {:8.4}  (inviscid: {:8.4})",
+                res.cl, res.cl_inviscid
+            );
             println!(
                 "CD (total): {:8.5}  (CDf: {:8.5}, CDp: {:8.5})",
                 res.cd, res.cdf, res.cdp
@@ -366,7 +369,16 @@ fn main() -> Result<()> {
             );
 
             if let Some(path) = output {
-                let json = serde_json::to_string_pretty(&res).unwrap();
+                // Node coordinates are included so Cp can be plotted over x/c.
+                let xs: Vec<f64> = foil.points.iter().map(|p| p.x).collect();
+                let ys: Vec<f64> = foil.points.iter().map(|p| p.y).collect();
+                let json = serde_json::to_string_pretty(&serde_json::json!({
+                    "airfoil": foil.name,
+                    "x": xs,
+                    "y": ys,
+                    "result": res,
+                }))
+                .unwrap();
                 fs::write(&path, json)?;
                 println!("Detailed station data written to {}", path.display());
             }

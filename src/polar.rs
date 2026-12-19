@@ -154,9 +154,13 @@ impl Polar {
     /// Format the polar in classic XFOIL / XFLR5 text table format (including optional `Ch` column).
     pub fn to_xfoil_table(&self) -> String {
         let mut out = String::new();
-        out.push_str("  ------------------------------------------------------------------------\n");
+        out.push_str(
+            "  ------------------------------------------------------------------------\n",
+        );
         out.push_str("         RustFoil         Version 0.1 (Clean-Room Eppler/XFOIL Hybrid)\n");
-        out.push_str("  ------------------------------------------------------------------------\n\n");
+        out.push_str(
+            "  ------------------------------------------------------------------------\n\n",
+        );
         out.push_str(&format!(" Calculated polar for: {}\n\n", self.airfoil_name));
 
         let pt_num = match self.conditions.polar_type {

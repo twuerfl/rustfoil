@@ -158,7 +158,11 @@ fn correlate_twelve_reference_airfoils() {
 
         let cond = OperatingConditions {
             reynolds: ref_case.re,
-            mach: if ref_case.code == "RAE2822" { 0.20 } else { 0.0 },
+            mach: if ref_case.code == "RAE2822" {
+                0.20
+            } else {
+                0.0
+            },
             n_crit: 9.0,
             mode: SolverMode::HybridCoupled,
             ..Default::default()
@@ -264,8 +268,14 @@ fn correlate_reynolds_and_flap_effects() {
         let res = s.solve_viscous(0.0, &cond_high).unwrap();
         let ch = res.ch.expect("Hinge moment present");
 
-        assert!(res.cl > prev_cl + 0.15, "Cl not monotonic with flap delta={delta}");
-        assert!(res.cm < prev_cm - 0.02, "Cm not monotonic with flap delta={delta}");
+        assert!(
+            res.cl > prev_cl + 0.15,
+            "Cl not monotonic with flap delta={delta}"
+        );
+        assert!(
+            res.cm < prev_cm - 0.02,
+            "Cm not monotonic with flap delta={delta}"
+        );
         assert!(ch < prev_ch, "Ch not monotonic with flap delta={delta}");
 
         prev_cl = res.cl;

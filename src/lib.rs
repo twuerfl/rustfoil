@@ -4,7 +4,8 @@
 //!
 //! Clean-room Rust library for 2D airfoil aerodynamics, control-surface / flap deflection,
 //! and viscous-inviscid polar analysis combining the strengths of Eppler's fast integral
-//! boundary layer method and XFOIL's transpiration-coupled linear-vortex panel method.
+//! boundary layer method with an XFOIL-style linear-vortex panel method, coupled through an
+//! equivalent displacement body.
 //!
 //! Licensed under `MIT OR Apache-2.0`.
 
