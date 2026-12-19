@@ -62,6 +62,12 @@ const RLX_MIN: f64 = 0.02;
 /// Lower limit of the shape factor of a valid surface state.
 const H_MIN_SURFACE: f64 = 1.05;
 
+/// Smallest incidence step [deg] of the continuation between operating points.
+const CONT_STEP_MIN: f64 = 0.25;
+
+/// Smallest admissible shape factor in the wake.
+const H_MIN_WAKE: f64 = 1.01;
+
 /// Node of the coupled system.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum NodeRef {
@@ -92,9 +98,10 @@ pub(crate) struct NewtonSolution {
     pub state: NewtonState,
 }
 
-/// Unknowns, regimes and stagnation panel of a Newton iterate.
+/// Unknowns, regimes and stagnation panel of a Newton iterate at incidence `alpha`.
 #[derive(Debug, Clone)]
 pub(crate) struct NewtonState {
+    alpha: f64,
     x: Vec<f64>,
     regime: Vec<Regime>,
     stag_index: usize,
@@ -478,7 +485,7 @@ impl<'a> System<'a> {
                     if !was_turb {
                         self.x[3 * ib] = turbulent::ctau_at_transition(
                             b.theta,
-                            b.h().clamp(1.4, 2.5),
+                            b.h().clamp(1.4, ble::H_TR_MAX),
                             p.re,
                             b.ue,
                         );
@@ -540,6 +547,34 @@ impl<'a> System<'a> {
             })
     }
 
+    /// Raise the displacement thickness of nodes below the smallest admissible shape factor
+    /// (below it the closures are cut off and the Newton step has no restoring direction).
+    /// Returns true if a node was changed.
+    fn limit_shape_factor(&mut self) -> bool {
+        let simi = self.similarity_nodes();
+        let mut changed = false;
+        for i in 0..self.n {
+            let r = NodeRef::Contour(i);
+            let nd = self.node(r);
+            let m_min = H_MIN_SURFACE * nd.ue.max(0.0) * nd.theta;
+            if !simi.contains(&r) && nd.m < m_min {
+                self.x[3 * i + 2] = self.sgn(i) * m_min;
+                changed = true;
+            }
+        }
+        for k in 1..self.nw {
+            let r = NodeRef::Wake(k);
+            let nd = self.node(r);
+            let m_min = H_MIN_WAKE * nd.ue.max(0.0) * nd.theta;
+            if nd.m < m_min {
+                let b = self.base(r);
+                self.x[b + 2] = m_min;
+                changed = true;
+            }
+        }
+        changed
+    }
+
     /// Nodes following the similarity solution (`m` proportional to the possibly vanishing
     /// `u_e`, so relative changes of `delta*` mean nothing there).
     fn similarity_nodes(&self) -> Vec<NodeRef> {
@@ -575,7 +610,12 @@ impl<'a> System<'a> {
         if self.is_turbulent(i) {
             nd.s1
         } else {
-            turbulent::ctau_at_transition(nd.theta, nd.h().clamp(1.4, 2.5), self.p.re, nd.ue)
+            turbulent::ctau_at_transition(
+                nd.theta,
+                nd.h().clamp(1.4, ble::H_TR_MAX),
+                self.p.re,
+                nd.ue,
+            )
         }
     }
 
@@ -1082,6 +1122,9 @@ pub(crate) fn solve(
             sys.update_stagnation_s();
             rlx *= 0.5;
         }
+        if sys.limit_shape_factor() {
+            sys.update_velocity();
+        }
         if nrm < NEWTON_TOL && rlx > 0.99 {
             converged = true;
             break;
@@ -1117,6 +1160,7 @@ pub(crate) fn solve(
         converged,
         iterations,
         state: NewtonState {
+            alpha: alpha_deg,
             x: sys.x.clone(),
             regime: sys.regime.clone(),
             stag_index: sys.stag_index,
@@ -1196,36 +1240,58 @@ fn point(
     };
     let start = coupled.solve_viscous(alpha_deg, &start_cond)?;
     let (re, mach) = (start.reynolds_eff, start.mach_eff);
-    let run = |s: Start| {
-        solve(
+    let run = |alpha: f64, s: Start| {
+        let sol = solve(
             coupled,
-            alpha_deg,
+            alpha,
             re,
             cond.n_crit,
             [cond.xtr_upper, cond.xtr_lower],
             s,
-        )
+        );
+        sol.converged.then_some(sol)
     };
-    let hybrid = || run(Start::Hybrid([&start.upper_bl, &start.lower_bl]));
-    let sol = match prev {
-        Some(state) => {
-            let sol = run(Start::Previous(state));
-            if sol.converged { sol } else { hybrid() }
-        }
-        None => hybrid(),
-    };
-    if !sol.converged {
+    let sol = prev
+        .and_then(|state| continuation(&run, state, alpha_deg))
+        .or_else(|| run(alpha_deg, Start::Hybrid([&start.upper_bl, &start.lower_bl])))
+        .or_else(|| {
+            // Continuation from zero incidence, where the boundary layers are mildest
+            if prev.is_some() || alpha_deg.abs() < CONT_STEP_MIN {
+                return None;
+            }
+            let zero = coupled.solve_viscous(0.0, &start_cond).ok()?;
+            let anchor = run(0.0, Start::Hybrid([&zero.upper_bl, &zero.lower_bl]))?;
+            continuation(&run, &anchor.state, alpha_deg)
+        });
+    let Some(sol) = sol else {
         // Fall back to the displacement-body result (with its own convergence flag)
         if std::env::var("RUSTFOIL_NEWTON_FALLBACK").is_ok() {
             eprintln!("newton: alpha {alpha_deg} not converged, displacement-body result");
         }
         return Ok((start, None));
-    }
+    };
     let state = sol.state.clone();
     Ok((
         result(coupled, alpha_deg, cond, re, mach, &sol, start.cl_inviscid),
         Some(state),
     ))
+}
+
+/// Newton solution at `alpha` starting from the converged `state`; if the step in incidence
+/// is too large, it is halved recursively down to `CONT_STEP_MIN`.
+fn continuation(
+    run: &impl Fn(f64, Start) -> Option<NewtonSolution>,
+    state: &NewtonState,
+    alpha: f64,
+) -> Option<NewtonSolution> {
+    if let Some(sol) = run(alpha, Start::Previous(state)) {
+        return Some(sol);
+    }
+    if (alpha - state.alpha).abs() <= CONT_STEP_MIN {
+        return None;
+    }
+    let mid = continuation(run, state, 0.5 * (state.alpha + alpha))?;
+    continuation(run, &mid.state, alpha)
 }
 
 /// Aerodynamic coefficients and boundary-layer data of a converged Newton solution.

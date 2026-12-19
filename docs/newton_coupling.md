@@ -119,6 +119,26 @@ Hinterkantenwerte (Massenerhaltung).
   `tools/compare_local_xfoil.py`): ab 10° Ausschlag Cl 0,05–0,1 zu hoch, Cd 20–28 % zu
   niedrig in beiden Lösern; Newton konvergiert dort meist nicht.
 
+  Nachtrag 2 (Ablöseblasen, Klappen, Robustheit):
+  - Formfaktor-Untergrenze nach jedem Schritt (Oberfläche 1,05, Nachlauf 1,01): darunter
+    sind die Schließungen abgeschnitten und der Newton-Schritt hat keine Rückstellrichtung.
+  - Fortsetzung im Anstellwinkel mit Schrittteilung bis 0,25°; ein Einzelpunkt, der vom
+    Verdrängungskörper-Start nicht konvergiert, wird von α = 0 aus angefahren.
+  - Laminare Schließung für abgelöste Strömung (H > 4) an XFOIL-Daten aus Ablöseblasen
+    neu angepasst (`tools/xfoil_closure_fit.py --bubbles`,
+    `tools/closure_fit_separated.py`, H bis 16).
+  - C_tau am Umschlag mit dem tatsächlichen Formfaktor bis H = 6 (vorher auf 2,5
+    begrenzt): in Vorderkanten-Blasen setzte die turbulente Schubspannung viel zu schwach
+    ein, die Blase wurde zu lang und θ dahinter bis 80 % zu groß.
+  Ergebnis (|α| ≤ 8°, Newton): dCl 0,014 / 0,009 / 0,008 / 0,011, dCd 3,3 / 1,7 / 1,4 /
+  3,0 % (0012 / 2412 / 4412 / 23012), α ≥ 10°: dCl 0,037 / 0,058 / 0,052 / 0,009. NACA 0009
+  mit 25 %-Klappe gegen lokales XFOIL (α −4…8°), dCl / dCd: 0° 0,006 / 2,3 %, 5° 0,010 /
+  5,1 %, 10° 0,010 / 5,0 %, 15° 0,029 / 25 % (zwei Punkte: −4° nicht konvergiert, 8° nahe
+  Abriss). Konvergenz (`tools/newton_convergence.py`): 69 von 73 Punkten. Offen: NLF(1)-0215F
+  bei Re 8·10⁶ konvergiert mit 160 Panels nicht (turbulentes H läuft nach dem Umschlag
+  gegen die Untergrenze; Rückfall auf den Verdrängungskörper, Cl dort 0,1 über XFOIL);
+  Rechenzeit einer Polare etwa 20-mal so hoch wie im Verdrängungskörper-Verfahren.
+
   Im Bereich anliegender Strömung ist Newton genauer, bei hohen Anstellwinkeln schlechter
   (zu frühe Ablösung, nicht konvergierte Punkte), deshalb bleibt der bisherige Löser
   Standard. Offen: hohe Anstellwinkel; nicht konvergierte Punkte bei negativen Winkeln

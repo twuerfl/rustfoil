@@ -65,6 +65,9 @@ const LAM_CF_BREAK: f64 = 5.49715;
 /// Fixed-point iterations for the transition point within an interval.
 const TRANSITION_ITERATIONS: usize = 8;
 
+/// Largest shape factor used for the shear stress at transition.
+pub(crate) const H_TR_MAX: f64 = 6.0;
+
 /// Lower limit of the shape factor (far wake: H -> 1).
 const H_FLOOR: f64 = 1.0005;
 
@@ -75,7 +78,8 @@ const H_STAGNATION: f64 = 2.216;
 ///
 /// The dissipation is that of Drela & Giles (1987). `H*(H)` and `Cf(H)` are least-squares
 /// fits to boundary-layer output of XFOIL 6.99, used as a black box
-/// (`tools/xfoil_closure_fit.py`, `tools/closure_fit.py`): Drela & Giles' functions follow
+/// (`tools/xfoil_closure_fit.py`, `tools/closure_fit.py`; separated branches with
+/// laminar-bubble data, `tools/closure_fit_separated.py`): Drela & Giles' functions follow
 /// the Falkner-Skan profiles closely, XFOIL's give a lower `Cf` and a higher `H*` in
 /// adverse pressure gradients, hence smaller shape factors and later transition.
 pub(crate) fn laminar_closure(h: f64, rt: f64) -> (f64, f64, f64) {
@@ -84,12 +88,13 @@ pub(crate) fn laminar_closure(h: f64, rt: f64) -> (f64, f64, f64) {
         let x = LAM_HS_BREAK - h;
         1.52809 + (0.04913 * x * x + 0.01114 * x * x * x) / h
     } else {
-        1.52809 + 0.00815 * (h - LAM_HS_BREAK).powi(2) / h
+        let x = h - LAM_HS_BREAK;
+        1.52809 + 0.01546 * x * x * x / ((x + 1.1114) * h)
     };
     let cf_half = if h < LAM_CF_BREAK {
         0.03645 * (LAM_CF_BREAK - h).powi(3) / (h + 1.0) - 0.03493
     } else {
-        -0.03493 + 0.00562 * (1.0 - 1.0 / (h - LAM_CF_BREAK + 1.0)).powi(2)
+        -0.03493 + 0.00751 * (1.0 - 1.0 / ((h - LAM_CF_BREAK) / 1.0468 + 1.0)).powi(2)
     };
     let cf = 2.0 * cf_half / rt;
     let d = if h < 4.0 {
@@ -242,7 +247,7 @@ pub(crate) fn residuals(a: &Node, b: &Node, sp: Span, regime: Regime, p: &Params
             let (hsa_l, fa_l, ga_l) = laminar_terms(a, p);
             let (hsb_l, fb_l, gb_l) = laminar_terms(b, p);
             // Turbulent part; node a gets the shear stress at transition
-            let ctr = turbulent::ctau_at_transition(a.theta, ha.clamp(1.4, 2.5), p.re, a.ue);
+            let ctr = turbulent::ctau_at_transition(a.theta, ha.clamp(1.4, H_TR_MAX), p.re, a.ue);
             let a_t = Node { s1: ctr, ..*a };
             let (ca, cb) = (
                 turbulent_closure(&a_t, p, false),
@@ -264,7 +269,8 @@ pub(crate) fn residuals(a: &Node, b: &Node, sp: Span, regime: Regime, p: &Params
                 a.ue + ft * (b.ue - a.ue),
             );
             let h_t = (m_t / (ue_t.max(1e-6) * theta_t)).max(H_FLOOR);
-            let ctr_t = turbulent::ctau_at_transition(theta_t, h_t.clamp(1.4, 2.5), p.re, ue_t);
+            let ctr_t =
+                turbulent::ctau_at_transition(theta_t, h_t.clamp(1.4, H_TR_MAX), p.re, ue_t);
             let n_t = Node {
                 s1: ctr_t,
                 theta: theta_t,
@@ -657,7 +663,8 @@ pub(crate) fn march_direct(
                 regimes.push(Regime::Laminar);
                 continue;
             }
-            let ctr = turbulent::ctau_at_transition(lam.theta, lam.h().clamp(1.4, 2.5), p.re, ue);
+            let ctr =
+                turbulent::ctau_at_transition(lam.theta, lam.h().clamp(1.4, H_TR_MAX), p.re, ue);
             (Regime::Transition, Node { s1: ctr, ..lam })
         };
         let b = solve_interval_any(&a, guess, sp, regime, p).unwrap_or(guess);

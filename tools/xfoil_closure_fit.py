@@ -8,6 +8,10 @@ stations, the closure quantities as functions of H:
   + (H - 1) d ln ue/ds, by central differences along the surface.
 
     XFOIL=/path/to/xfoil python3 tools/xfoil_closure_fit.py > closure_data.csv
+    XFOIL=/path/to/xfoil python3 tools/xfoil_closure_fit.py --bubbles > bubble_data.csv
+
+With --bubbles, cases with laminar separation bubbles (low Re, larger incidence) are run and
+stations up to the one before transition are kept, to cover the separated range of H.
 """
 
 import math
@@ -15,6 +19,7 @@ import os
 import pathlib
 import re as regex
 import subprocess
+import sys
 import tempfile
 
 CASES = [
@@ -22,6 +27,13 @@ CASES = [
     for naca in ["0006", "0009", "0012", "0018", "2412", "4412", "6409"]
     for re in [2e5, 5e5, 1e6, 3e6]
     for alpha in [-4.0, -2.0, 0.0, 2.0, 4.0, 6.0, 8.0]
+]
+
+BUBBLE_CASES = [
+    (naca, re, alpha)
+    for naca in ["0009", "0012", "0018", "2412", "4412", "6409"]
+    for re in [6e4, 1e5, 2e5, 5e5]
+    for alpha in [-6.0, -3.0, 0.0, 3.0, 6.0, 9.0, 12.0]
 ]
 
 
@@ -40,7 +52,8 @@ def run_case(xfoil: str, naca: str, re: float, alpha: float, dump: pathlib.Path)
     return xtr.get(1, 1.0), xtr.get(2, 1.0)
 
 
-def laminar_rows(dump: pathlib.Path, re: float, xtr: tuple[float, float]) -> list[tuple]:
+def laminar_rows(dump: pathlib.Path, re: float, xtr: tuple[float, float],
+                 bubbles: bool = False) -> list[tuple]:
     rows = []
     for line in dump.read_text().splitlines():
         if line.startswith("#"):
@@ -60,7 +73,11 @@ def laminar_rows(dump: pathlib.Path, re: float, xtr: tuple[float, float]) -> lis
         for k in range(2, len(side) - 2):
             a, b, c = side[k - 1], side[k], side[k + 1]
             # Laminar stations only, with a margin to transition and to the leading edge
-            if c[1] > x_tr - 0.01 or b[1] < 0.01:
+            # (bubbles: up to the station before transition)
+            if bubbles:
+                if c[1] >= x_tr or b[1] < 0.002:
+                    continue
+            elif c[1] > x_tr - 0.01 or b[1] < 0.01:
                 continue
             ue = [abs(r[3]) for r in (a, b, c)]
             th, h, hs = b[5], b[7], b[8]
@@ -76,9 +93,10 @@ def laminar_rows(dump: pathlib.Path, re: float, xtr: tuple[float, float]) -> lis
 
 def main() -> None:
     xfoil = os.environ["XFOIL"]
+    bubbles = "--bubbles" in sys.argv[1:]
     print("naca,re,alpha,x,H,Hs,ReCf2,Re2CDHs,Re_theta")
     with tempfile.TemporaryDirectory() as tmp:
-        for naca, re, alpha in CASES:
+        for naca, re, alpha in BUBBLE_CASES if bubbles else CASES:
             dump = pathlib.Path(tmp) / f"{naca}_{re:g}_{alpha:g}.dump"
             try:
                 xtr = run_case(xfoil, naca, re, alpha, dump)
@@ -86,7 +104,7 @@ def main() -> None:
                 xtr = None
             if xtr is None:
                 continue
-            for x, h, hs, cf, d2, rt in laminar_rows(dump, re, xtr):
+            for x, h, hs, cf, d2, rt in laminar_rows(dump, re, xtr, bubbles):
                 print(f"{naca},{re:g},{alpha:g},{x:.4f},{h:.4f},{hs:.5f},{cf:.5f},{d2:.5f},{rt:.1f}")
 
 
