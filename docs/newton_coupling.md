@@ -105,6 +105,20 @@ Hinterkantenwerte (Massenerhaltung).
   | 4412 | 0,012 / 0,028 | 6,8 % / 9,6 % | 0,048 / 0,031 |
   | 23012 | 0,018 / 0,026 | 10,7 % / 10,2 % | 0,035 / 0,033 |
 
+  Nachtrag (Kalibrierung der laminaren Schließung): Die Drela-Giles-Funktionen stimmen mit
+  exakten Falkner-Skan-Lösungen überein (`tools/falkner_skan.py`), XFOIL rechnet aber mit
+  höherem H* und kleinerem Cf bei Druckanstieg; dadurch war H bei uns zu groß und der
+  Umschlag 0,03–0,07 c zu früh. H*(H) und Cf(H) sind jetzt an XFOIL-6.99-Ausgaben angepasst
+  (nur als Black Box betrieben, `tools/xfoil_closure_fit.py`, `tools/closure_fit.py`,
+  ca. 6700 laminare Stationen), die Dissipation bleibt Drela-Giles. Außerdem: Lag-Gleichung
+  des Umschlagknotens wird bei grobem Widerspruch direkt erfüllt, Fortsetzung von Punkt zu
+  Punkt in Newton-Polaren, Massendefekt-Vorzeichen bei Staupunktsprüngen über mehrere
+  Knoten. Ergebnis (|α| ≤ 8°, Newton): dCl 0,015 / 0,018 / 0,008 / 0,020, dCd 2,0 % /
+  2,9 % / 3,0 % / 10,0 % (0012 / 2412 / 4412 / 23012); 11 von 52 Punkten −8°…16°
+  konvergieren nicht (meist ab 10°). Klappen (NACA 0009, 25 %, gegen lokales XFOIL,
+  `tools/compare_local_xfoil.py`): ab 10° Ausschlag Cl 0,05–0,1 zu hoch, Cd 20–28 % zu
+  niedrig in beiden Lösern; Newton konvergiert dort meist nicht.
+
   Im Bereich anliegender Strömung ist Newton genauer, bei hohen Anstellwinkeln schlechter
   (zu frühe Ablösung, nicht konvergierte Punkte), deshalb bleibt der bisherige Löser
   Standard. Offen: hohe Anstellwinkel; nicht konvergierte Punkte bei negativen Winkeln

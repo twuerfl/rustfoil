@@ -58,6 +58,10 @@ pub(crate) struct Params {
     pub n_crit: f64,
 }
 
+/// Break points of the laminar `H*(H)` and `Cf(H)` fits.
+const LAM_HS_BREAK: f64 = 3.97162;
+const LAM_CF_BREAK: f64 = 5.49715;
+
 /// Fixed-point iterations for the transition point within an interval.
 const TRANSITION_ITERATIONS: usize = 8;
 
@@ -67,20 +71,27 @@ const H_FLOOR: f64 = 1.0005;
 /// Shape factor of the stagnation-point (Hiemenz) boundary layer.
 const H_STAGNATION: f64 = 2.216;
 
-/// Laminar closure after Drela & Giles: `(H*, Cf, 2CD/H*)` for shape factor `h` and
-/// `Re_theta`.
+/// Laminar closure `(H*, Cf, 2CD/H*)` for shape factor `h` and `Re_theta`.
+///
+/// The dissipation is that of Drela & Giles (1987). `H*(H)` and `Cf(H)` are least-squares
+/// fits to boundary-layer output of XFOIL 6.99, used as a black box
+/// (`tools/xfoil_closure_fit.py`, `tools/closure_fit.py`): Drela & Giles' functions follow
+/// the Falkner-Skan profiles closely, XFOIL's give a lower `Cf` and a higher `H*` in
+/// adverse pressure gradients, hence smaller shape factors and later transition.
 pub(crate) fn laminar_closure(h: f64, rt: f64) -> (f64, f64, f64) {
     let rt = rt.max(1.0);
-    let hs = if h < 4.0 {
-        1.515 + 0.076 * (4.0 - h).powi(2) / h
+    let hs = if h < LAM_HS_BREAK {
+        let x = LAM_HS_BREAK - h;
+        1.52809 + (0.04913 * x * x + 0.01114 * x * x * x) / h
     } else {
-        1.515 + 0.040 * (h - 4.0).powi(2) / h
+        1.52809 + 0.00815 * (h - LAM_HS_BREAK).powi(2) / h
     };
-    let cf = if h < 7.4 {
-        2.0 * (-0.067 + 0.01977 * (7.4 - h).powi(2) / (h - 1.0)) / rt
+    let cf_half = if h < LAM_CF_BREAK {
+        0.03645 * (LAM_CF_BREAK - h).powi(3) / (h + 1.0) - 0.03493
     } else {
-        2.0 * (-0.067 + 0.022 * (1.0 - 1.4 / (h - 6.0)).powi(2)) / rt
+        -0.03493 + 0.00562 * (1.0 - 1.0 / (h - LAM_CF_BREAK + 1.0)).powi(2)
     };
+    let cf = 2.0 * cf_half / rt;
     let d = if h < 4.0 {
         0.207 + 0.00205 * (4.0 - h).powf(5.5)
     } else {
@@ -719,7 +730,8 @@ mod tests {
 
     #[test]
     fn free_transition_on_flat_plate() {
-        // Blasius boundary layer: the e^9 envelope criterion gives Re_x of about 3e6
+        // e^9 envelope criterion: Re_x of about 3e6 for the Blasius profile (H = 2.59); the
+        // XFOIL-calibrated laminar closure settles at H = 2.57 and transition at 4.2e6
         let p = Params {
             re: 1e7,
             n_crit: 9.0,
@@ -732,7 +744,7 @@ mod tests {
             .unwrap();
         let re_x = 1e7 * stations[k_tr].0;
         assert!(
-            (2.4e6..3.6e6).contains(&re_x),
+            (2.4e6..4.6e6).contains(&re_x),
             "transition at Re_x {re_x:.3e}"
         );
     }

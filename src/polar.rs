@@ -90,15 +90,23 @@ impl Polar {
             }
         }
 
-        let rows: Vec<PolarRow> = alphas
-            .par_iter()
-            .filter_map(|&alpha| {
-                solver
-                    .solve_viscous(alpha, cond)
-                    .ok()
-                    .map(|res| PolarRow::from(&res))
-            })
-            .collect();
+        let rows: Vec<PolarRow> = if cond.mode == SolverMode::NewtonCoupled {
+            // Continuation from point to point (sequential in each direction)
+            crate::newton::sweep_alpha(&solver, &alphas, cond)?
+                .into_iter()
+                .filter_map(|r| r.ok().map(|res| PolarRow::from(&res)))
+                .collect()
+        } else {
+            alphas
+                .par_iter()
+                .filter_map(|&alpha| {
+                    solver
+                        .solve_viscous(alpha, cond)
+                        .ok()
+                        .map(|res| PolarRow::from(&res))
+                })
+                .collect()
+        };
 
         let (t_max, xt_max, c_max) = airfoil.thickness_and_camber();
         Ok(Self {

@@ -52,6 +52,10 @@ const DN_MAX_DOWN: f64 = 5.0;
 /// follow the similarity solution (see `System::first_interval`).
 const STAG_ZONE: f64 = 0.2;
 
+/// Residual of the lag equation (in ln C_tau) of a transition node above which its C_tau
+/// is reset to satisfy the equation.
+const CTAU_RESET: f64 = 0.7;
+
 /// Smallest step fraction tried when halving a step that leads to unphysical states.
 const RLX_MIN: f64 = 0.02;
 
@@ -84,6 +88,24 @@ pub(crate) struct NewtonSolution {
     pub s_tr: [f64; 2],
     pub converged: bool,
     pub iterations: usize,
+    /// Final iterate, as starting state for a neighbouring operating point.
+    pub state: NewtonState,
+}
+
+/// Unknowns, regimes and stagnation panel of a Newton iterate.
+#[derive(Debug, Clone)]
+pub(crate) struct NewtonState {
+    x: Vec<f64>,
+    regime: Vec<Regime>,
+    stag_index: usize,
+}
+
+/// Starting solution of the Newton iteration.
+pub(crate) enum Start<'b> {
+    /// Displacement-body boundary layer (upper, lower surface).
+    Hybrid([&'b SurfaceBoundaryLayer; 2]),
+    /// Converged state of a neighbouring operating point.
+    Previous(&'b NewtonState),
 }
 
 struct System<'a> {
@@ -111,7 +133,7 @@ impl<'a> System<'a> {
         alpha_deg: f64,
         p: Params,
         xtr: [f64; 2],
-        start: Option<[&SurfaceBoundaryLayer; 2]>,
+        start: Start<'_>,
     ) -> Self {
         let n = solver.n_nodes;
         let nw = (n / 5).max(20);
@@ -132,24 +154,39 @@ impl<'a> System<'a> {
             uw: inter.uw_inv.clone(),
             inter,
         };
+        let mut march = false;
+        match start {
+            Start::Previous(state) if state.x.len() == sys.x.len() => {
+                // Converged state of a neighbouring operating point: same unknowns, the
+                // stagnation point moves to its new panel below
+                sys.x.clone_from(&state.x);
+                sys.regime.clone_from(&state.regime);
+                sys.stag_index = state.stag_index;
+                sys.update_velocity();
+            }
+            Start::Previous(_) => {
+                sys.locate_stagnation();
+                sys.forced_transition();
+                sys.initial_march();
+                march = true;
+            }
+            Start::Hybrid(bl) => {
+                sys.locate_stagnation();
+                sys.forced_transition();
+                sys.initial_from(bl);
+            }
+        }
         sys.locate_stagnation();
         sys.forced_transition();
-        match start {
-            Some(bl) => sys.initial_from(bl),
-            None => sys.initial_march(),
-        }
-        if sys.locate_stagnation() {
-            sys.forced_transition();
-        }
         sys.reset_first_nodes();
         sys.update_velocity();
         sys.update_stagnation_s();
-        if start.is_some() {
+        if march {
+            sys.update_regimes();
+        } else {
             // Keep the transition points of the starting solution for the first step (with
             // its states, the amplification can fall short of n_crit there)
             sys.mark_transition_nodes();
-        } else {
-            sys.update_regimes();
         }
         sys
     }
@@ -310,6 +347,13 @@ impl<'a> System<'a> {
         }
         let i = best.unwrap_or(self.stag_index);
         let changed = i != self.stag_index;
+        // Nodes changing surface keep their (laminar) state; the contour-oriented mass
+        // defect changes sign
+        for k in i.min(self.stag_index) + 1..=i.max(self.stag_index) {
+            self.x[3 * k] = 0.0;
+            self.x[3 * k + 2] = -self.x[3 * k + 2];
+            self.regime[k] = Regime::Laminar;
+        }
         self.stag_index = i;
         self.update_stagnation_s();
         changed
@@ -438,6 +482,24 @@ impl<'a> System<'a> {
                             p.re,
                             b.ue,
                         );
+                    }
+                    // Far from its lag equation (e.g. C_tau of a separated turbulent start
+                    // state), C_tau would only shrink by the relative-change limit per step:
+                    // satisfy the equation by fixed-point iteration (the lag source depends
+                    // weakly on C_tau)
+                    let lag_residual = |c: f64| {
+                        let b = Node {
+                            s1: c,
+                            ..self.node(NodeRef::Contour(ib))
+                        };
+                        ble::residuals(&a, &b, sp, Regime::Transition, &p)[0]
+                    };
+                    if lag_residual(self.x[3 * ib]).abs() > CTAU_RESET {
+                        let mut c = self.x[3 * ib];
+                        for _ in 0..20 {
+                            c *= (-lag_residual(c)).clamp(-2.0, 2.0).exp();
+                        }
+                        self.x[3 * ib] = c;
                     }
                 } else {
                     self.regime[ib] = Regime::Laminar;
@@ -940,7 +1002,7 @@ pub(crate) fn solve(
     re: f64,
     n_crit: f64,
     xtr: [f64; 2],
-    start: Option<[&SurfaceBoundaryLayer; 2]>,
+    start: Start,
 ) -> NewtonSolution {
     let n = solver.n_nodes;
     let mut sys = System::start(solver, alpha_deg, Params { re, n_crit }, xtr, start);
@@ -973,7 +1035,14 @@ pub(crate) fn solve(
                 sys.stag_index
             );
             eprintln!("    transition station {:?}", sys.transition_stations());
-            for i in sys.stag_index - 1..sys.stag_index + 3 {
+            let dbg_nodes: Vec<usize> = std::env::var("RUSTFOIL_NEWTON_NODES")
+                .ok()
+                .and_then(|v| {
+                    let p: Vec<usize> = v.split(',').filter_map(|t| t.parse().ok()).collect();
+                    (p.len() == 2).then(|| (p[0]..p[1]).collect())
+                })
+                .unwrap_or_else(|| (sys.stag_index - 1..sys.stag_index + 3).collect());
+            for i in dbg_nodes {
                 let nd = sys.node(NodeRef::Contour(i));
                 eprintln!(
                     "    node {i}: {nd:?} H {:.3} gamma {:.4e}",
@@ -1047,6 +1116,11 @@ pub(crate) fn solve(
         s_tr,
         converged,
         iterations,
+        state: NewtonState {
+            x: sys.x.clone(),
+            regime: sys.regime.clone(),
+            stag_index: sys.stag_index,
+        },
     }
 }
 
@@ -1060,27 +1134,110 @@ pub(crate) fn solve_viscous(
     alpha_deg: f64,
     cond: &OperatingConditions,
 ) -> Result<AeroPointResult> {
+    let coupled = coupling_solver(solver)?;
+    Ok(point(&coupled, alpha_deg, cond, None)?.0)
+}
+
+/// Angle-of-attack sweep with the simultaneous coupling. Starting from the angle closest
+/// to zero, every point starts from the converged state of its neighbour (continuation);
+/// results are returned in the order of `alphas`.
+pub(crate) fn sweep_alpha(
+    solver: &PanelSolver,
+    alphas: &[f64],
+    cond: &OperatingConditions,
+) -> Result<Vec<Result<AeroPointResult>>> {
+    let coupled = coupling_solver(solver)?;
+    let Some(i0) = (0..alphas.len()).min_by(|&a, &b| alphas[a].abs().total_cmp(&alphas[b].abs()))
+    else {
+        return Ok(Vec::new());
+    };
+    let chain = |order: Vec<usize>, first: Option<NewtonState>| {
+        let mut prev = first;
+        let mut out = Vec::with_capacity(order.len());
+        for i in order {
+            let r = point(&coupled, alphas[i], cond, prev.as_ref());
+            if let Ok((_, Some(state))) = &r {
+                prev = Some(state.clone());
+            }
+            out.push((i, r.map(|(res, _)| res)));
+        }
+        (out, prev)
+    };
+    // The point closest to zero first, then both directions in parallel
+    let (mut first, state0) = chain(vec![i0], None);
+    let (up, down) = rayon::join(
+        || chain((i0 + 1..alphas.len()).collect(), state0.clone()),
+        || chain((0..i0).rev().collect(), state0.clone()),
+    );
+    first.extend(up.0);
+    first.extend(down.0);
+    first.sort_by_key(|(i, _)| *i);
+    Ok(first.into_iter().map(|(_, r)| r).collect())
+}
+
+/// Solver on the airfoil repaneled for the coupling.
+fn coupling_solver(solver: &PanelSolver) -> Result<PanelSolver> {
     let n_panels = solver.n_nodes - 1;
-    let coupled = PanelSolver::new(solver.airfoil.repanel_for_coupling(n_panels)?)?;
+    PanelSolver::new(solver.airfoil.repanel_for_coupling(n_panels)?)
+}
+
+/// One operating point on the coupling solver, starting from `prev` (converged state of a
+/// neighbouring point) if given, else (and if that fails) from the displacement-body
+/// result. Returns the result and, if Newton converged, its state.
+fn point(
+    coupled: &PanelSolver,
+    alpha_deg: f64,
+    cond: &OperatingConditions,
+    prev: Option<&NewtonState>,
+) -> Result<(AeroPointResult, Option<NewtonState>)> {
     let start_cond = OperatingConditions {
         mode: SolverMode::HybridCoupled,
         ..*cond
     };
     let start = coupled.solve_viscous(alpha_deg, &start_cond)?;
     let (re, mach) = (start.reynolds_eff, start.mach_eff);
-    let sol = solve(
-        &coupled,
-        alpha_deg,
-        re,
-        cond.n_crit,
-        [cond.xtr_upper, cond.xtr_lower],
-        Some([&start.upper_bl, &start.lower_bl]),
-    );
+    let run = |s: Start| {
+        solve(
+            coupled,
+            alpha_deg,
+            re,
+            cond.n_crit,
+            [cond.xtr_upper, cond.xtr_lower],
+            s,
+        )
+    };
+    let hybrid = || run(Start::Hybrid([&start.upper_bl, &start.lower_bl]));
+    let sol = match prev {
+        Some(state) => {
+            let sol = run(Start::Previous(state));
+            if sol.converged { sol } else { hybrid() }
+        }
+        None => hybrid(),
+    };
     if !sol.converged {
         // Fall back to the displacement-body result (with its own convergence flag)
-        return Ok(start);
+        if std::env::var("RUSTFOIL_NEWTON_FALLBACK").is_ok() {
+            eprintln!("newton: alpha {alpha_deg} not converged, displacement-body result");
+        }
+        return Ok((start, None));
     }
+    let state = sol.state.clone();
+    Ok((
+        result(coupled, alpha_deg, cond, re, mach, &sol, start.cl_inviscid),
+        Some(state),
+    ))
+}
 
+/// Aerodynamic coefficients and boundary-layer data of a converged Newton solution.
+fn result(
+    coupled: &PanelSolver,
+    alpha_deg: f64,
+    cond: &OperatingConditions,
+    re: f64,
+    mach: f64,
+    sol: &NewtonSolution,
+    cl_inviscid: f64,
+) -> AeroPointResult {
     let inv = coupled.build_solution(alpha_deg, mach, sol.gamma.clone());
     let pts = &coupled.airfoil.points;
     let s_arc = &coupled.airfoil.s;
@@ -1146,12 +1303,12 @@ pub(crate) fn solve_viscous(
     let lower_bl = surface((sol.stag_index + 1..n).collect(), false);
     let cdf = upper_bl.cdf_surface + lower_bl.cdf_surface;
     let cl = inv.cl;
-    Ok(AeroPointResult {
+    AeroPointResult {
         alpha_deg,
         reynolds_eff: re,
         mach_eff: mach,
         cl,
-        cl_inviscid: start.cl_inviscid,
+        cl_inviscid,
         cd,
         cdf,
         cdp: cd - cdf,
@@ -1167,7 +1324,7 @@ pub(crate) fn solve_viscous(
         upper_bl,
         lower_bl,
         cp: inv.cp,
-    })
+    }
 }
 
 /// Skin-friction coefficient (based on the edge velocity) of a node.
@@ -1211,7 +1368,7 @@ mod tests {
             alpha,
             p,
             [1.0, 1.0],
-            Some([&hyb.upper_bl, &hyb.lower_bl]),
+            Start::Hybrid([&hyb.upper_bl, &hyb.lower_bl]),
         );
         sys.update_velocity();
         sys.update_stagnation_s();
@@ -1256,7 +1413,7 @@ mod tests {
                 1e6,
                 9.0,
                 [1.0, 1.0],
-                Some([&hyb.upper_bl, &hyb.lower_bl]),
+                Start::Hybrid([&hyb.upper_bl, &hyb.lower_bl]),
             );
             let res = s.build_solution(alpha, 0.0, sol.gamma.clone());
             let w = sol.wake.last().unwrap();

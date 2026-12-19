@@ -169,6 +169,10 @@ enum Commands {
         /// Export full station-by-station Cp & boundary layer JSON to file
         #[arg(short, long)]
         output: Option<PathBuf>,
+
+        /// Solver coupling mode
+        #[arg(long, value_enum, default_value_t = CliSolverMode::Hybrid)]
+        mode: CliSolverMode,
     },
 
     /// Generate a NACA airfoil or deflect a flap and export coordinates as a Selig .dat file
@@ -318,6 +322,7 @@ fn main() -> Result<()> {
             flap_deg,
             hinge_x,
             output,
+            mode,
         } => {
             let foil = load_and_prepare_airfoil(
                 naca.as_deref(),
@@ -332,6 +337,7 @@ fn main() -> Result<()> {
                 reynolds: re,
                 mach,
                 n_crit: ncrit,
+                mode: mode.into(),
                 ..Default::default()
             };
 
