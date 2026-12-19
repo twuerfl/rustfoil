@@ -20,8 +20,14 @@ const MIN_TE_GAP: f64 = 5e-4;
 /// Trailing-edge gaps below this size (in chord units) are treated as sharp.
 const TE_SHARP_GAP: f64 = 1e-6;
 
-/// Open a sharp (or nearly sharp) trailing edge to `MIN_TE_GAP` by moving both TE nodes
-/// apart, normal to the trailing-edge bisector.
+/// Chord fraction over which the additional thickness of an opened trailing edge is blended
+/// in.
+const TE_OPEN_BLEND: f64 = 0.2;
+
+/// Open a sharp (or nearly sharp) trailing edge to `MIN_TE_GAP`, normal to the trailing-edge
+/// bisector. The extra thickness is blended in smoothly over the aft `TE_OPEN_BLEND` of the
+/// chord: moving only the two trailing-edge nodes would put a kink into the last panels,
+/// whose pressure spike corrupts the coupled boundary layer (and the Kutta condition).
 fn open_sharp_trailing_edge(airfoil: &mut Airfoil) {
     let n = airfoil.points.len();
     let p_up = airfoil.points[0];
@@ -44,8 +50,26 @@ fn open_sharp_trailing_edge(airfoil: &mut Airfoil) {
     // Normal to the bisector, pointing to the upper side
     let (nx, ny) = (-by / bl, bx / bl);
     let half = 0.5 * (MIN_TE_GAP - gap);
-    airfoil.points[0] = Point2D::new(p_up.x + half * nx, p_up.y + half * ny);
-    airfoil.points[n - 1] = Point2D::new(p_lo.x - half * nx, p_lo.y - half * ny);
+    // Chordwise coordinate from the leading edge to the trailing-edge midpoint
+    let le = airfoil.le_index;
+    let p_le = airfoil.points[le];
+    let te_mid = Point2D::new(0.5 * (p_up.x + p_lo.x), 0.5 * (p_up.y + p_lo.y));
+    let (cx, cy) = (te_mid.x - p_le.x, te_mid.y - p_le.y);
+    let c2 = (cx * cx + cy * cy).max(1e-12);
+    for (i, p) in airfoil.points.iter_mut().enumerate() {
+        let xi = ((p.x - p_le.x) * cx + (p.y - p_le.y) * cy) / c2;
+        let t = ((xi - (1.0 - TE_OPEN_BLEND)) / TE_OPEN_BLEND).clamp(0.0, 1.0);
+        let f = t * t * (3.0 - 2.0 * t);
+        let side = if i < le {
+            1.0
+        } else if i > le {
+            -1.0
+        } else {
+            0.0
+        };
+        let d = side * half * f;
+        *p = Point2D::new(p.x + d * nx, p.y + d * ny);
+    }
     airfoil.update_metrics();
 }
 
