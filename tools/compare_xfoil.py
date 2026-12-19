@@ -18,7 +18,7 @@ def main() -> None:
     parser.add_argument("--re", type=int, default=1_000_000)
     parser.add_argument("--alpha", type=float, nargs=2, default=[-8.0, 16.0])
     parser.add_argument("--step", type=float, default=2.0)
-    parser.add_argument("--mode", default="hybrid", help="rustfoil solver mode (--mode of the CLI)")
+    parser.add_argument("--mode", default="newton", help="rustfoil solver mode (--mode of the CLI)")
     args = parser.parse_args()
 
     for code in args.airfoils:

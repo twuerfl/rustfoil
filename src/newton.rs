@@ -59,6 +59,9 @@ const CTAU_RESET: f64 = 0.7;
 /// Smallest step fraction tried when halving a step that leads to unphysical states.
 const RLX_MIN: f64 = 0.02;
 
+/// Largest relative increase of theta, delta* and C_tau per step.
+const REL_UP: f64 = 2.0;
+
 /// Lower limit of the shape factor of a valid surface state.
 const H_MIN_SURFACE: f64 = 1.05;
 
@@ -954,10 +957,10 @@ impl<'a> System<'a> {
             let nd = self.node(r);
             let b = self.base(r);
             let old = rlx;
-            rlx = rlx.min(limit(nd.theta, dx[b + 1], 0.5, 2.0));
+            rlx = rlx.min(limit(nd.theta, dx[b + 1], 0.5, REL_UP));
             let (dstar, d_dstar) = self.dstar_update(r, dx);
             if !simi.contains(&r) {
-                rlx = rlx.min(limit(dstar, d_dstar, 0.5, 2.0));
+                rlx = rlx.min(limit(dstar, d_dstar, 0.5, REL_UP));
             }
             let dm = d_dstar;
             let turb = match r {
@@ -965,7 +968,7 @@ impl<'a> System<'a> {
                 NodeRef::Wake(_) => true,
             };
             if turb {
-                rlx = rlx.min(limit(nd.s1, dx[b], 0.5, 2.0));
+                rlx = rlx.min(limit(nd.s1, dx[b], 0.5, REL_UP));
             } else if dx[b] > DN_MAX_UP {
                 rlx = rlx.min(DN_MAX_UP / dx[b]);
             } else if dx[b] < -DN_MAX_DOWN {
@@ -1412,6 +1415,13 @@ mod tests {
     use super::*;
     use crate::catalog::builtin_airfoil;
 
+    fn hybrid_conditions() -> OperatingConditions {
+        OperatingConditions {
+            mode: SolverMode::HybridCoupled,
+            ..Default::default()
+        }
+    }
+
     /// The assembled Jacobian (local derivatives, interaction matrices, stagnation-point
     /// movement, transition fraction) matches finite differences of the global residual.
     #[test]
@@ -1422,9 +1432,7 @@ mod tests {
             .unwrap();
         let s = PanelSolver::new(af).unwrap();
         let alpha = 3.0;
-        let hyb = s
-            .solve_viscous(alpha, &crate::OperatingConditions::default())
-            .unwrap();
+        let hyb = s.solve_viscous(alpha, &hybrid_conditions()).unwrap();
         let p = Params {
             re: 1e6,
             n_crit: 9.0,
@@ -1471,7 +1479,7 @@ mod tests {
             .unwrap();
         let s = PanelSolver::new(af).unwrap();
         for (alpha, cl_ref, cd_ref) in [(0.0, 0.0, 0.00540), (4.0, 0.428, 0.00728)] {
-            let cond = crate::OperatingConditions::default();
+            let cond = hybrid_conditions();
             let hyb = s.solve_viscous(alpha, &cond).unwrap();
             let sol = solve(
                 &s,

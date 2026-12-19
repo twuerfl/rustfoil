@@ -23,6 +23,15 @@ Das Verfahren kombiniert die Stärken zweier klassischer Ansätze:
    - **Karman-Tsien**-Kompressibilitätskorrektur für Unterschall-Machzahlen.
    - **Ruderausschläge (Flaps)**: Beliebige Scharnierposition $(x/c, y/t)$ und Klappenwinkel $\delta_f$ mit glatter $C^1$-Hermite-Spaltabrundung (`seal_arc_ext`), gezielter Panel-Verdichtung am Knick und Berechnung des Ruderscharniermoments $C_h$.
 
+**Lösermodi** (`--mode` bzw. `SolverMode`):
+
+| Modus | Verfahren |
+| :--- | :--- |
+| `newton` (Standard, `NewtonCoupled`) | Simultane Newton-Kopplung von Grenzschicht, Nachlauf und Potentialströmung wie in XFOIL (`docs/newton_coupling.md`); laminare Schließung an XFOIL-Ausgaben kalibriert. Polaren werden von Punkt zu Punkt fortgesetzt. Konvergiert ein Punkt nicht, wird das Ergebnis von `hybrid` zurückgegeben (mit dessen Konvergenzflag). |
+| `hybrid` (`HybridCoupled`) | Verdrängungskörper-Kopplung wie oben beschrieben; etwa 20-mal schneller, aber ungenauer |
+| `eppler` | Einseitige Grenzschicht-Integration ohne Rückkopplung |
+| `inviscid` | Reines Panelverfahren |
+
 ![Beispiel: NACA 4412 mit und ohne 10°-Klappe, Re = 1e6](docs/example.png)
 
 *NACA 4412, Re = 10⁶: Geometrie mit/ohne Klappe (+10° bei x/c = 0,75), viskose Druckverteilung bei α = 4° und Polaren im Vergleich zu XFOIL (erzeugt mit `uv run tools/plot_example.py`).*
@@ -100,7 +109,7 @@ fn main() -> rustfoil::Result<()> {
         mach: 0.08,
         n_crit: 9.0,
         polar_type: PolarType::Type2,
-        mode: SolverMode::HybridCoupled,
+        mode: SolverMode::NewtonCoupled,
         ..Default::default()
     };
 
@@ -131,7 +140,18 @@ cargo test --release
 | `tests/flap_verification.rs` | Klappenwirksamkeit τ und $\partial C_m/\partial\delta$ nach Glauert (1927), 0,20c-Klappe nach NACA Rep. 661 (ΔCL, ΔCm, Ch); Klappen-Sweep (δ = −10…15°): Konvergenz, Cl(α)-Verlauf, viskose Wirksamkeit |
 | `tests/correlation_12_airfoils.rs` | 12 Referenzprofile (Nullauftriebswinkel, Anstieg, Cd-Bereiche, Re- und Klappeneinfluss) |
 
-Abweichung gegenüber XFOIL (Re = 10⁶, `python3 tools/compare_xfoil.py`):
+Abweichung gegenüber XFOIL (Re = 10⁶, `python3 tools/compare_xfoil.py`), Standardmodus `newton`:
+
+| Profil | RMS ΔCL (\|α\| ≤ 8°) | RMS ΔCD/CD (\|α\| ≤ 8°) | RMS ΔCm (\|α\| ≤ 8°) | RMS ΔCL bei 10…16° |
+| :--- | :---: | :---: | :---: | :---: |
+| NACA 0012 | 0,014 | 3,3 % | 0,002 | 0,037 |
+| NACA 2412 | 0,009 | 1,7 % | 0,002 | 0,058 |
+| NACA 4412 | 0,008 | 1,4 % | 0,002 | 0,052 |
+| NACA 23012 | 0,011 | 3,0 % | 0,002 | 0,009 |
+
+NACA 0009 mit 0,25c-Klappe gegen XFOIL 6.99 (α = −4…8°, `tools/compare_local_xfoil.py`), RMS ΔCL / ΔCD: 5° 0,010 / 5 %, 10° 0,010 / 5 %, 15° 0,029 / 25 % (zwei Punkte: −4° nicht konvergiert, 8° nahe Abriss).
+
+Modus `hybrid`:
 
 | Profil | RMS ΔCL (\|α\| ≤ 8°) | RMS ΔCD/CD (\|α\| ≤ 8°) | RMS ΔCm (\|α\| ≤ 8°) | ΔCL bei 10…16° |
 | :--- | :---: | :---: | :---: | :---: |
@@ -145,6 +165,14 @@ Im Stallbereich (12…16°) liegt CD um 20–30 % unter XFOIL. Gegenüber der fr
 Klappen (0,25c-Klappe, Re = 10⁶, NACA 0009/0012/2412/4412/23012, δ = −10…+20°, α = −6…14°): 95 % der Punkte konvergieren. Die viskose Klappenwirksamkeit bei α = 0 (bezogen auf den reibungsfreien Auftriebszuwachs) beträgt ≈ 0,94–1,0 bei 5–10° und sinkt durch Ablösung auf der Klappe auf ≈ 0,75–0,85 bei 15° und ≈ 0,75 bei 20° (NACA 4412: 0,75 bei 10°, 0,53 bei 20°). Das entspricht qualitativ den NACA-Messungen an einfachen Spaltklappen.
 
 ### Grenzen des Verfahrens
+
+Modus `newton`:
+
+- Rechenzeit einer Polare etwa 20-mal so hoch wie im Modus `hybrid` (Fortsetzung von Punkt zu Punkt, je Richtung sequentiell).
+- Nicht konvergierte Punkte liefern das `hybrid`-Ergebnis; Polaren können dort springen. Bekannt: NLF(1)-0215F bei Re = 8·10⁶ mit 160 Panels (alle Punkte), vereinzelt hohe Anstellwinkel und große Klappenausschläge bei negativem α. `RUSTFOIL_NEWTON_FALLBACK=1` meldet solche Punkte auf stderr.
+- Bei 10…16° liegt CL 0,04–0,1 unter XFOIL (Ablösung zu stark).
+
+Modus `hybrid`:
 
 - Keine simultane Newton-Kopplung wie in XFOIL, sondern eine gedämpfte Fixpunkt-Iteration über den Verdrängungskörper. Bei ausgedehnter Ablösung (Stall) bleibt oft ein kleiner Grenzzyklus; das Ergebnis ist dann der Median der letzten 12 Iterationen, `converged` ist nur `true`, wenn CL dabei um weniger als 0,02 schwankt.
 - Die inverse Grenzschicht wird nicht simultan, sondern über die Carter-Nachführung von $\delta^*$ gekoppelt. Bis α ≈ 16° (Re = 10⁶) stimmt CL gut mit XFOIL überein; darüber (tiefer Stall, α ≳ 20°) konvergiert die Iteration meist nicht und die Werte sind unbrauchbar. Bei höheren Reynoldszahlen fehlt ein ausgeprägter Auftriebsabfall nach $C_{L,\max}$ (NACA 4412, Re = 3·10⁶: Plateau ≈ 1,7 bei 13…16°, danach langsamer Anstieg statt Abfall). Vorderkanten-Stall (z. B. NACA 23012) wird nicht abgebildet.

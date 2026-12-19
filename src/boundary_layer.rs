@@ -86,13 +86,13 @@ type Forces = (f64, f64, f64, f64, f64, Option<f64>);
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub enum SolverMode {
     /// Hybrid coupled mode: Eppler-style direct boundary-layer march + displacement-body
-    /// viscous-inviscid coupling (recommended).
-    #[default]
+    /// viscous-inviscid coupling (much faster, less accurate).
     HybridCoupled,
     /// Pure Eppler-style sequential one-way boundary layer integration (fastest).
     EpplerDirect,
     /// Simultaneous (Newton) coupling of boundary layer, wake and potential flow, as in
-    /// XFOIL (experimental).
+    /// XFOIL (recommended). Points that do not converge return the `HybridCoupled` result.
+    #[default]
     NewtonCoupled,
     /// Pure inviscid potential flow with zero skin friction.
     Inviscid,
@@ -142,7 +142,7 @@ impl Default for OperatingConditions {
             xtr_upper: 1.0,
             xtr_lower: 1.0,
             polar_type: PolarType::Type1,
-            mode: SolverMode::HybridCoupled,
+            mode: SolverMode::NewtonCoupled,
             max_iterations: 60,
             tolerance: 1e-4,
         }

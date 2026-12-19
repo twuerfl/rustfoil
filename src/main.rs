@@ -23,13 +23,13 @@ struct Cli {
 
 #[derive(Clone, Copy, Debug, ValueEnum)]
 enum CliSolverMode {
-    /// Coupled Eppler/XFOIL viscous-inviscid interaction (default)
+    /// Displacement-body viscous-inviscid interaction (much faster, less accurate)
     Hybrid,
     /// Fast one-way Eppler integral boundary layer
     Eppler,
     /// Pure inviscid linear-vortex panel method
     Inviscid,
-    /// Simultaneous (Newton) boundary-layer coupling as in XFOIL (experimental)
+    /// Simultaneous (Newton) boundary-layer coupling as in XFOIL (default)
     Newton,
 }
 
@@ -92,7 +92,7 @@ enum Commands {
         polar_type: u8,
 
         /// Solver coupling mode
-        #[arg(long, value_enum, default_value_t = CliSolverMode::Hybrid)]
+        #[arg(long, value_enum, default_value_t = CliSolverMode::Newton)]
         mode: CliSolverMode,
 
         /// Start angle of attack [deg]
@@ -171,7 +171,7 @@ enum Commands {
         output: Option<PathBuf>,
 
         /// Solver coupling mode
-        #[arg(long, value_enum, default_value_t = CliSolverMode::Hybrid)]
+        #[arg(long, value_enum, default_value_t = CliSolverMode::Newton)]
         mode: CliSolverMode,
     },
 
