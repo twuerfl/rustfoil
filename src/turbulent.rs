@@ -70,20 +70,20 @@ pub(crate) fn cf(h: f64, re_theta: f64) -> f64 {
 }
 
 /// Closure quantities at one state.
-struct Closure {
-    hs: f64,
-    hs_h: f64,
-    cf: f64,
+pub(crate) struct Closure {
+    pub hs: f64,
+    pub hs_h: f64,
+    pub cf: f64,
     /// Dissipation coefficient `2 C_D / H*`.
-    di: f64,
+    pub di: f64,
     /// Square root of the equilibrium shear stress coefficient.
-    cq: f64,
+    pub cq: f64,
     /// Boundary-layer thickness.
-    delta: f64,
-    us: f64,
+    pub delta: f64,
+    pub us: f64,
 }
 
-fn closure(st: &TurbState, re: f64, ue: f64) -> Closure {
+pub(crate) fn closure(st: &TurbState, re: f64, ue: f64) -> Closure {
     let h = st.h;
     let rt = (re * ue * st.theta).max(200.0);
     let hs = hstar(h, rt);
@@ -121,7 +121,7 @@ pub(crate) fn ctau_at_transition(theta: f64, h: f64, re: f64, ue: f64) -> f64 {
     (ctr * ctr * c.cq * c.cq).max(1e-7)
 }
 
-fn lag_rate(st: &TurbState, c: &Closure, dlnue: f64) -> f64 {
+pub(crate) fn lag_rate(st: &TurbState, c: &Closure, dlnue: f64) -> f64 {
     let k = K_LAG * 1.333 / (1.0 + c.us);
     let eq = ((st.h - 1.0) / (GA * st.h)).powi(2);
     let dstar = st.h * st.theta;

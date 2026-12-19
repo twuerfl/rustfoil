@@ -15,6 +15,8 @@ pub mod catalog;
 pub mod error;
 // Newton coupling (stages 1-2 of docs/newton_coupling.md); wired into the solver in stage 3.
 #[allow(dead_code)]
+mod bl_equations;
+#[allow(dead_code)]
 mod interaction;
 pub mod panel;
 pub mod polar;

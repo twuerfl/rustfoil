@@ -63,4 +63,15 @@ Hinterkantenwerte (Massenerhaltung).
   Offen: Reicht `delta*` bis zur Hinterkante, weichen Quellenmodell und Verdrängungskörper
   um 30–45 % der Änderung ab (unterschiedliche Hinterkantenmodelle). Das wird im
   Polarenvergleich (Stufe 4) bewertet.
-- Stufe 2: als Nächstes.
+- Stufe 2: erledigt (`src/bl_equations.rs`). Residuen je Intervall (Impuls, Energie,
+  Anfachung bzw. Schubspannungs-Lag; Nachlauf mit `Cf = 0` und doppelter Dissipation),
+  Umschlagintervall mit laminarem Anteil `f_t`, Jacobi-Matrizen (finite Differenzen),
+  Staupunkt-Startknoten (Hiemenz), lokaler Marsch mit inversem Rückfall bei Ablösung
+  (Startlösung). Tests: Blasius (theta, H), turbulente Platte gegen den expliziten Marsch,
+  freier Umschlag auf der Platte bei Re_x ≈ 3·10⁶ (e⁹), NACA 0012 mit reibungsfreiem `u_e`
+  (Cd 0,00583 gegenüber XFOIL 0,00540).
+  Nebenbefund: Die Steigung `dn/dRe_theta` der Hüllkurve im bestehenden Löser war falsch
+  (anderer tanh-Term, etwa 2,3-fach zu groß); korrigiert.
+- Stufe 3: als Nächstes. Offene Fragen: Behandlung des Staupunkts bei Verschiebung zwischen
+  Knoten, Nachlauf-Startknoten (theta, C_tau aus beiden Hinterkantenwerten), Umschlag im
+  Newton (f_t aus dem aktuellen Iterat, Regime-Wechsel zwischen Iterationen).

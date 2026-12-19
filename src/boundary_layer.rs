@@ -1118,8 +1118,7 @@ fn drela_re_theta_crit(h: f64) -> f64 {
 #[inline]
 fn drela_dn_dretheta(h: f64) -> f64 {
     let h_c = h.clamp(2.05, 4.0);
-    let t = 3.87 / (h_c - 1.0) - 2.52;
-    0.01 * ((2.4 * h_c - 3.7 + 2.5 * t.tanh()).powi(2) + 0.25).sqrt()
+    0.01 * ((2.4 * h_c - 3.7 + 2.5 * (1.5 * h_c - 4.65).tanh()).powi(2) + 0.25).sqrt()
 }
 
 /// Drela-Giles Falkner-Skan similarity parameter `m(H)`.
