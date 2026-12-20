@@ -21,6 +21,7 @@
 #![allow(clippy::needless_range_loop)] // index form is clearer for the coupled system
 
 use crate::bl_equations::{self as ble, Node, Params, Regime, Span};
+use crate::bordered_lu::BorderedLu;
 use crate::boundary_layer::{
     AeroPointResult, BlStation, OperatingConditions, SolverMode, SurfaceBoundaryLayer,
 };
@@ -1124,6 +1125,10 @@ pub(crate) fn solve(
     let n = solver.n_nodes;
     let mut sys = System::start(solver, alpha_deg, p, xtr, start);
     let nw = sys.nw;
+    let mut dense_cols = vec![false; sys.dim()];
+    for c in 0..sys.n_m() {
+        dense_cols[sys.m_col(c)] = true;
+    }
 
     let mut converged = false;
     let mut iterations = 0;
@@ -1144,13 +1149,16 @@ pub(crate) fn solve(
             frozen = false;
         }
         let dim = res.len();
-        let mut rhs = Mat::<f64>::zeros(dim, 1);
-        for i in 0..dim {
-            rhs[(i, 0)] = -res[i];
-        }
-        let lu = PartialPivLu::new(jac.as_ref());
-        let sol = lu.solve(&rhs);
-        let dx: Vec<f64> = (0..dim).map(|i| sol[(i, 0)]).collect();
+        let rhs: Vec<f64> = res.iter().map(|r| -r).collect();
+        let dx = match BorderedLu::new(&jac, &dense_cols) {
+            Some(lu) => lu.solve(&rhs),
+            None => {
+                let sol =
+                    PartialPivLu::new(jac.as_ref())
+                        .solve(Mat::<f64>::from_fn(dim, 1, |i, _| rhs[i]));
+                (0..dim).map(|i| sol[(i, 0)]).collect()
+            }
+        };
         if dx.iter().any(|v| !v.is_finite()) {
             break;
         }
@@ -1573,6 +1581,8 @@ fn result(
         upper_bl,
         lower_bl,
         cp: inv.cp,
+        cp_x: pts.iter().map(|p| p.x).collect(),
+        cp_y: pts.iter().map(|p| p.y).collect(),
     }
 }
 

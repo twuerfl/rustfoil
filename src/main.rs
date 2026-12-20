@@ -170,6 +170,10 @@ enum Commands {
         #[arg(short, long)]
         output: Option<PathBuf>,
 
+        /// Write the pressure distribution as text (columns x/c, y/c, Cp) to file
+        #[arg(long)]
+        cp: Option<PathBuf>,
+
         /// Solver coupling mode
         #[arg(long, value_enum, default_value_t = CliSolverMode::Newton)]
         mode: CliSolverMode,
@@ -322,6 +326,7 @@ fn main() -> Result<()> {
             flap_deg,
             hinge_x,
             output,
+            cp,
             mode,
         } => {
             let foil = load_and_prepare_airfoil(
@@ -378,18 +383,28 @@ fn main() -> Result<()> {
             );
 
             if let Some(path) = output {
-                // Node coordinates are included so Cp can be plotted over x/c.
-                let xs: Vec<f64> = foil.points.iter().map(|p| p.x).collect();
-                let ys: Vec<f64> = foil.points.iter().map(|p| p.y).collect();
+                // Coordinates of the Cp nodes (the solver's panelling, which in the Newton
+                // mode differs from the input airfoil) also at the top level, for plotting
                 let json = serde_json::to_string_pretty(&serde_json::json!({
                     "airfoil": foil.name,
-                    "x": xs,
-                    "y": ys,
+                    "x": res.cp_x,
+                    "y": res.cp_y,
                     "result": res,
                 }))
                 .unwrap();
                 fs::write(&path, json)?;
                 println!("Detailed station data written to {}", path.display());
+            }
+            if let Some(path) = cp {
+                let mut text = format!(
+                    "# {}  alpha = {:.3} deg  Re = {:.0}  Mach = {:.3}\n#    x/c          y/c          Cp\n",
+                    foil.name, res.alpha_deg, res.reynolds_eff, res.mach_eff
+                );
+                for ((x, y), c) in res.cp_x.iter().zip(&res.cp_y).zip(&res.cp) {
+                    text.push_str(&format!("{x:12.7} {y:12.7} {c:12.6}\n"));
+                }
+                fs::write(&path, text)?;
+                println!("Pressure distribution written to {}", path.display());
             }
         }
 

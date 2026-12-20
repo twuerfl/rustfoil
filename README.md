@@ -75,8 +75,9 @@ cargo run --release -- polar --dat mein_profil.dat --re 500000 --format csv --ou
 
 ### 3. Einzelpunkt-Analyse inkl. Grenzschicht- & $C_p(x)$-Export
 ```bash
-cargo run --release -- point --naca SD7037 --alpha 3.0 --re 500000 --flap-deg 5.0 --output sd7037_bl.json
+cargo run --release -- point --naca SD7037 --alpha 3.0 --re 500000 --flap-deg 5.0 --output sd7037_bl.json --cp sd7037_cp.txt
 ```
+`--cp` schreibt die Druckverteilung als Text (Spalten `x/c`, `y/c`, `Cp`, von der oberen Hinterkante über die Nase zur unteren Hinterkante). In der JSON-Datei stehen die zugehörigen Koordinaten in `result.cp_x` / `result.cp_y` (und `x` / `y`). Es sind die Knoten der Panelierung des Lösers; im Newton-Modus wird das Profil dafür neu verteilt, sie weichen also von den Eingabekoordinaten ab.
 
 ### 4. Profilgenerierung, Repaneling & Klappengeometrie-Export (`.dat`)
 ```bash

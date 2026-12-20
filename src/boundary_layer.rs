@@ -232,8 +232,14 @@ pub struct AeroPointResult {
     /// Upper and lower boundary layer distributions (optional in lightweight sweeps).
     pub upper_bl: SurfaceBoundaryLayer,
     pub lower_bl: SurfaceBoundaryLayer,
-    /// Final pressure distribution `Cp` at airfoil nodes.
+    /// Final pressure distribution `Cp` at the airfoil nodes `(cp_x, cp_y)` (upper trailing
+    /// edge -> leading edge -> lower trailing edge).
     pub cp: Vec<f64>,
+    /// `x/c` of the nodes of `cp` (the nodes of the solver's panelling, which in the Newton
+    /// mode differs from the input airfoil).
+    pub cp_x: Vec<f64>,
+    /// `y/c` of the nodes of `cp`.
+    pub cp_y: Vec<f64>,
 }
 
 impl PanelSolver {
@@ -281,6 +287,8 @@ impl PanelSolver {
                 upper_bl: empty_bl.clone(),
                 lower_bl: empty_bl,
                 cp: inv0.cp,
+                cp_x: self.airfoil.points.iter().map(|p| p.x).collect(),
+                cp_y: self.airfoil.points.iter().map(|p| p.y).collect(),
             });
         }
 
@@ -561,6 +569,8 @@ impl PanelSolver {
             upper_bl,
             lower_bl,
             cp: current_inv.cp,
+            cp_x: self.airfoil.points.iter().map(|p| p.x).collect(),
+            cp_y: self.airfoil.points.iter().map(|p| p.y).collect(),
         })
     }
 

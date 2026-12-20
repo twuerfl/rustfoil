@@ -11,6 +11,7 @@
 
 pub mod airfoil;
 mod bl_equations;
+mod bordered_lu;
 pub mod boundary_layer;
 pub mod catalog;
 pub mod error;
@@ -75,6 +76,21 @@ mod tests {
             (0.35..0.85).contains(&visc0.xtr_top),
             "Expected natural transition on NACA 0012 at alpha=0 around mid-chord, got {}",
             visc0.xtr_top
+        );
+
+        // Cp comes with the coordinates of its nodes; the suction peak at 5 deg lies close
+        // to the leading edge on the upper surface
+        let visc5 = solver.solve_viscous(5.0, &cond).expect("Viscous alpha=5");
+        assert_eq!(visc5.cp_x.len(), visc5.cp.len());
+        assert_eq!(visc5.cp_y.len(), visc5.cp.len());
+        let i_min = (0..visc5.cp.len())
+            .min_by(|&a, &b| visc5.cp[a].total_cmp(&visc5.cp[b]))
+            .unwrap();
+        assert!(
+            visc5.cp_x[i_min] < 0.05 && visc5.cp_y[i_min] > 0.0,
+            "suction peak at ({}, {})",
+            visc5.cp_x[i_min],
+            visc5.cp_y[i_min]
         );
     }
 
