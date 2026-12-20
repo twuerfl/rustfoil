@@ -1,0 +1,23 @@
+The files *_uiuc.csv contain data of the UIUC Low-Speed Airfoil Tests program
+(Selig, M.S. et al., Summary of Low-Speed Airfoil Data, Vols. 2 and 3, SoarTech
+Publications, Virginia Beach, VA; https://m-selig.ae.illinois.edu/uiuc_lsat.html),
+reformatted by tools/fetch_measurements.py. Copyright notice of the original data:
+
+The airfoil performance data is copyrighted, and restrictions are
+placed on its use.  The data may be freely copied and used in any way,
+e.g., for personal use, in magazine articles or with a commercial
+product.  If the data is used in a magazine article or book, the
+author must reference the appropriate volume of Summary of Low-Speed
+Airfoil Data and give the address of where it can be obtained.  If the
+data is used in a commercial product, there must be no extra charges
+for providing it - other than the cost of reproduction and
+distribution.  All products that make use of this data must
+conspicuously state that it was produced under the UIUC Low-Speed
+Airfoil Test program, and no restrictions can be placed on the
+recipient with respect to their use of the source data.  Furthermore,
+they must be allowed to copy the original data and freely distribute
+it as well.  It is in this sense that all access to this data is free.
+More details can be found in the general public license (file:
+GPL.TXT).  A copy of the license, the copyright notice and the UIUC
+Low-Speed Airfoil Tests Manifesto (file: MANIFEST.TXT which ever is
+most recent) must be included with each distribution of the data.
