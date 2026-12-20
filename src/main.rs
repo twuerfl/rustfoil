@@ -4,8 +4,8 @@
 
 use clap::{Parser, Subcommand, ValueEnum};
 use rustfoil::{
-    Airfoil, FlapSpec, OperatingConditions, PanelSolver, Polar, PolarType, Result, SolverMode,
-    builtin_airfoil, twelve_benchmark_airfoils,
+    Airfoil, FlapSpec, MultiAirfoil, MultiPanelSolver, OperatingConditions, PanelSolver, Polar,
+    PolarType, Result, SolverMode, builtin_airfoil, twelve_benchmark_airfoils,
 };
 use std::fs;
 use std::path::PathBuf;
@@ -208,6 +208,34 @@ enum Commands {
         /// Output .dat file path (prints to stdout if omitted)
         #[arg(short, long)]
         output: Option<PathBuf>,
+    },
+
+    /// Inviscid analysis of a multi-element airfoil (slat, main element, slotted flaps).
+    /// The coordinate file holds one contour per element, separated by `999 999` lines
+    Multi {
+        /// Multi-element coordinate file
+        #[arg(long)]
+        dat: PathBuf,
+
+        /// Panels per reference chord (each element at least 40); 0 keeps the input points
+        #[arg(long, default_value_t = 240)]
+        panels: usize,
+
+        /// Angles of attack [deg]
+        #[arg(short, long, num_args = 1.., default_values_t = [0.0], allow_hyphen_values = true)]
+        alpha: Vec<f64>,
+
+        /// Mach number (Karman-Tsien correction)
+        #[arg(short, long, default_value_t = 0.0)]
+        mach: f64,
+
+        /// Reference chord (default: overall x extent of all elements)
+        #[arg(long)]
+        chord: Option<f64>,
+
+        /// Write the pressure distribution (columns element, x, y, Cp) of the last angle
+        #[arg(long)]
+        cp: Option<PathBuf>,
     },
 
     /// Run validation & correlation benchmark across 12 standard reference airfoils
@@ -491,6 +519,56 @@ fn main() -> Result<()> {
             println!(
                 "========================================================================================================="
             );
+        }
+
+        Commands::Multi {
+            dat,
+            panels,
+            alpha,
+            mach,
+            chord,
+            cp,
+        } => {
+            let mut geo = MultiAirfoil::from_file(&dat)?;
+            if let Some(c) = chord {
+                geo.ref_chord = c;
+            }
+            if panels > 0 {
+                geo = geo.repanel(panels)?;
+            }
+            let n_el = geo.elements.len();
+            let solver = MultiPanelSolver::new(geo)?;
+            println!(
+                "{}: {} elements, {} nodes, c_ref {:.4}",
+                solver.geometry.name,
+                n_el,
+                solver.n_nodes(),
+                solver.geometry.ref_chord
+            );
+            let header: String = (0..n_el)
+                .map(|k| format!("  {:>8}", format!("CL{k}")))
+                .collect();
+            println!("{:>7} {:>8} {:>8}{header}", "alpha", "CL", "CM");
+            let mut last = None;
+            for &a in &alpha {
+                let sol = solver.solve_alpha(a, mach);
+                let per: String = sol
+                    .elements
+                    .iter()
+                    .map(|e| format!("  {:8.4}", e.cl))
+                    .collect();
+                println!("{a:7.2} {:8.4} {:8.4}{per}", sol.cl, sol.cm);
+                last = Some(sol);
+            }
+            if let (Some(path), Some(sol)) = (cp, last) {
+                let mut out = String::from("# element x y Cp\n");
+                for (k, e) in sol.elements.iter().enumerate() {
+                    for i in 0..e.cp.len() {
+                        out.push_str(&format!("{k} {:.6} {:.6} {:.6}\n", e.x[i], e.y[i], e.cp[i]));
+                    }
+                }
+                fs::write(path, out)?;
+            }
         }
     }
 

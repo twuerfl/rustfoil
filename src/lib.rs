@@ -16,6 +16,7 @@ pub mod boundary_layer;
 pub mod catalog;
 pub mod error;
 mod interaction;
+pub mod multi;
 mod newton;
 pub mod panel;
 pub mod polar;
@@ -27,6 +28,7 @@ pub use boundary_layer::{
 };
 pub use catalog::{builtin_airfoil, twelve_benchmark_airfoils};
 pub use error::{FoilError, Result};
+pub use multi::{MultiAirfoil, MultiInviscidSolution, MultiPanelSolver};
 pub use panel::{InviscidSolution, PanelSolver};
 pub use polar::{Polar, PolarRow};
 

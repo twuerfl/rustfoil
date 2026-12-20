@@ -28,7 +28,7 @@ const TE_OPEN_BLEND: f64 = 0.2;
 /// bisector. The extra thickness is blended in smoothly over the aft `TE_OPEN_BLEND` of the
 /// chord: moving only the two trailing-edge nodes would put a kink into the last panels,
 /// whose pressure spike corrupts the coupled boundary layer (and the Kutta condition).
-fn open_sharp_trailing_edge(airfoil: &mut Airfoil) {
+pub(crate) fn open_sharp_trailing_edge(airfoil: &mut Airfoil) {
     let n = airfoil.points.len();
     let p_up = airfoil.points[0];
     let p_lo = airfoil.points[n - 1];
