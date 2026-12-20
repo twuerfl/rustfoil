@@ -259,7 +259,12 @@ Hinterkantenwerte (Massenerhaltung).
     α = −4°: Cl 0,211 / Cd 0,00643 (XFOIL 0,203 / 0,00620), kein Rückfall mehr in der
     NLF-Polare. Diagnose und Patch: Subagent im Worktree, geprüft und übernommen.
   - Geprüft und verworfen: Aufteilung des Umschlagintervalls in einen laminaren und einen
-    turbulenten Teil am interpolierten Umschlagpunkt (Ergebnisse praktisch unverändert);
+    turbulenten Teil am interpolierten Umschlagpunkt. Ergebnisse praktisch unverändert
+    (Klappe 15° bei −4° Cd 0,01004 wie zuvor); NLF bei −4° konvergiert damit direkt mit
+    vollem C_τ (gleiches Ergebnis wie der Notbehelf), dafür scheitert −3° (lineare
+    Konvergenz an turbulenten Knoten weit hinter dem Umschlag); α ≥ 10° etwas schlechter.
+    Auch XFOIL ist im Klappenfall netzabhängig (Cd 0,00906 / 0,00855 / 0,00835 bei
+    160 / 240 / 320 Panels), rustfoil nicht monoton (0,01004 / 0,00935 / 0,01049);
     krümmungsabhängige Knotenverdichtung am Klappenknick wie XFOILs PANE (Blasen-Testsatz
     Cd 3,7 → 5,0 %, Klappe 15° bei −4° unverändert).
   - E387-Messung aus dem Langley LTPT (NASA TM-4062, von Hand übertragen): ΔCl 0,043,
