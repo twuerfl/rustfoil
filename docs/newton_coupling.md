@@ -72,7 +72,7 @@ Hinterkantenwerte (Massenerhaltung).
   (Cd 0,00583 gegenüber XFOIL 0,00540).
   Nebenbefund: Die Steigung `dn/dRe_theta` der Hüllkurve im bestehenden Löser war falsch
   (anderer tanh-Term, etwa 2,3-fach zu groß); korrigiert.
-- Stufe 3: erledigt (`src/newton.rs`). Unbekannte je Knoten (n bzw. C_tau, theta, M) mit
+- Stufe 3: erledigt (`src/newton/`). Unbekannte je Knoten (n bzw. C_tau, theta, M) mit
   konturorientiertem Massendefekt, `u_e` über `D`, Jacobi-Matrix geprüft gegen finite
   Differenzen des globalen Residuums (Test). Wesentliche Punkte:
   - Eigene Panelierung (`repanel_for_coupling`) mit längeren Hinterkantenpanels; sonst wird
@@ -213,6 +213,13 @@ Hinterkantenwerte (Massenerhaltung).
     Testpolaren ohne Wirkung auf die Konvergenz, aber bis zur Hälfte der Rechenzeit.
   Wandzeit (160 Panels, 1°): NACA 4412 −8…16° 6,2 s → 1,0 s; NLF −4…8° 57 s → 3,1 s.
   Testsuite: Gitterunabhängigkeit 202 s → 14 s.
+
+  Code-Aufteilung (`src/newton/`): `mod.rs` (Typen, Indizierung der Unbekannten, Knoten),
+  `start.rs` (Startlösungen), `stagnation.rs` (Staupunkt, Stauzone), `transition.rs`
+  (Regimes, Umschlag), `assembly.rs` (Residuen, Jacobi-Matrix), `iteration.rs`
+  (Newton-Schleife, Schrittkontrolle, Stabilisierung), `cascade.rs` (Rückfallkaskade,
+  Homotopie, Fortsetzung, Polaren), `result.rs` (Beiwerte), `tests.rs`. Die Konstanten
+  stehen jeweils in dem Modul, das sie verwendet.
 
   Im Bereich anliegender Strömung ist Newton genauer, bei hohen Anstellwinkeln schlechter
   (zu frühe Ablösung, nicht konvergierte Punkte), deshalb bleibt der bisherige Löser
