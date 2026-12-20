@@ -1,0 +1,13 @@
+# NLR 7301 + flap 20 deg, Re=2.51e6, M=0.185, free transition. Experimental transition regions (sublimation technique), x in reference-chord frame (c=1, wing LE at x=0; flap x = absolute x/c in the 'retracted-chord' frame, i.e. consistent with nlr7301_flap_gap2.6.dat).
+# Source: Table 2 of Z. Lei et al., Trans. Japan Soc. Aero. Space Sci. 49(163), 2006, 31-39 (J-STAGE, secondary source quoting the NLR experiment). CAUTION: Lei et al. state they computed the 1.3%c gap case; the table does not say for which gap the transition was observed. Cross-check against AGARD A9 Fig.2 (gap 2.6%c, read from figure): main-lower and flap-upper regions agree within about 0.03 c.
+# Laminar separation bubble on wing nose at 13.1 deg (AGARD A9 Fig. 2: x/c ~ 0.01-0.03); flap lower surface laminar at all angles.
+alpha,element_surface,x_start,x_end
+6.0,main_upper,0.027,0.040
+6.0,main_lower,0.635,0.675
+6.0,flap_upper,1.063,1.081
+10.1,main_upper,0.025,0.037
+10.1,main_lower,0.680,0.710
+10.1,flap_upper,1.054,1.072
+13.1,main_upper,0.024,0.035
+13.1,main_lower,0.685,0.715
+13.1,flap_upper,1.047,1.064

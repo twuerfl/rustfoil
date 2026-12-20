@@ -1,0 +1,45 @@
+# NLR 7301 + 32%c flap (20 deg, gap 2.6%c, overlap 5.3%c), alpha=13.1 deg, Re=2.51e6, M=0.185, transition free
+# Source: B. van den Berg & J.H.M. Gooden, AGARD-AR-303 Vol.2, test case A9, Fig. 2 (A9-7); DIGITIZED from the plot (marker centres, ~+-0.05 in Cp, +-0.003 in x/c). Not tabulated data.
+# x,y in reference-chord frame (c=1, wing LE at origin); y interpolated from the .dat geometry at the plotted x/c (main) or x_f/c along flap chord (flap). Column surf: u=upper, l=lower (assigned from Cp sign/curve, see notes)
+# Taps with x/c<0.012 (LE wrap-around, side ambiguous) and the flap TE tap omitted. Alpha=13.1: markers hidden below filled symbols (aft main, partly) are missing.
+element,x,y,cp,surf
+main,0.0152,0.04016,-12.339,u
+main,0.0259,0.04887,-11.522,u
+main,0.0394,0.05529,-8.325,u
+main,0.0500,0.05896,-7.153,u
+main,0.0602,0.06182,-6.292,u
+main,0.0810,0.06637,-5.037,u
+main,0.1225,0.07307,-3.863,u
+main,0.1827,0.07985,-3.008,u
+main,0.2415,0.08419,-2.537,u
+main,0.3440,0.08799,-2.119,u
+main,0.4443,0.08774,-1.816,u
+main,0.5253,0.08465,-1.674,u
+main,0.5661,0.08200,-1.585,u
+main,0.7668,0.05388,-1.069,u
+main,0.8054,0.04587,-0.980,u
+main,0.0158,-0.03233,-0.989,l
+main,0.0229,-0.03707,-0.010,l
+main,0.0315,-0.04144,0.551,l
+main,0.0423,-0.04570,0.782,l
+main,0.0846,-0.05681,0.978,l
+main,0.1254,-0.06366,0.960,l
+main,0.1849,-0.07046,0.853,l
+main,0.2436,-0.07462,0.738,l
+main,0.3454,-0.07706,0.631,l
+main,0.4450,-0.07361,0.506,l
+main,0.4866,-0.06984,0.471,l
+main,0.5267,-0.06474,0.471,l
+main,0.5675,-0.05833,0.462,l
+main,0.6456,-0.04346,0.479,l
+main,0.6750,-0.03684,0.462,l
+main,0.7152,-0.02635,0.488,l
+flap,0.9854,-0.01544,-0.767,u
+flap,1.0189,-0.02223,-0.722,u
+flap,1.0511,-0.03125,-0.588,u
+flap,1.0827,-0.04225,-0.464,u
+flap,1.1139,-0.05519,-0.356,u
+flap,1.1441,-0.06954,-0.240,u
+flap,1.1750,-0.08654,-0.116,u
+flap,1.0786,-0.06180,0.679,l
+flap,1.1109,-0.07032,0.643,l

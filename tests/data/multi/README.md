@@ -27,3 +27,6 @@ coordinate files repeat the trailing edge at the end of each element.
 Source: Cranfield AERADE archive, <https://reports.aerade.cranfield.ac.uk/handle/1826.2/2993>.
 The report is a published Crown-copyright work of 1973; the 50-year term of Crown copyright
 for published works has expired.
+
+Wind-tunnel data (NLR 7301 with flap, GA(W)-1 with Fowler flap, 30P30N), digitized from
+plots, with sources and provenance notes: `measured/README.md`.

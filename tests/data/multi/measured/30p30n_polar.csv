@@ -1,0 +1,27 @@
+# NASA 30P30N three-element airfoil (geometry 30p30n.dat, slat 30 deg / flap 30 deg, flap gap 1.27%c overhang 0.25%c, slat gap 2.95%c overhang -2.5%c)
+# Experiment (bold line "exp"): Re=9.0e6 (based on stowed chord c=22 in), M=0.2, NASA Langley LTPT; Geometry A (30P30N); Reference chord = stowed chord; moment reference point: not stated in the source (quarter chord of stowed chord assumed - UNVERIFIED)
+# Transition: free (natural, no trips mentioned); measured transition locations only in plots (hot-film/Preston tube, TM-112858 Figs. 18-22), not digitized
+# Source: Rumsey, Gatski, Ying, Bertelrud, NASA TM-112858 (1997), Fig. 3 (report p. 21, PDF p. 23), top row panel (a) "exp" curve. DIGITIZED from plot (CL +-0.03, CD +-0.0008, CM +-0.01); no tabulated data in the report. Experiment uncertainty per report: CL +-0.02, CD +-0.0010
+# CL(alpha) read directly. CD and CM are read as CD(CL), CM(CL) and mapped to alpha through the digitized CL(alpha) (values omitted where the exp curve is hidden by symbols/outside plotted range: CD only for CL<=3.9 i.e. alpha<=15; CM only for CL<=4.1). alpha=8,16,21 omitted (exp curve hidden by CFD symbols)
+alpha,cl,cd,cm
+0,2.180,,
+1,2.293,0.0291,-0.652
+2,2.410,0.0277,-0.644
+3,2.527,0.0261,-0.639
+4,2.648,0.0252,-0.631
+5,2.772,0.0256,-0.620
+6,2.884,0.0264,-0.609
+7,3.000,0.0274,-0.598
+9,3.239,0.0292,-0.576
+10,3.352,0.0303,-0.565
+11,3.460,0.0315,-0.552
+12,3.562,0.0325,-0.541
+13,3.653,0.0333,-0.528
+14,3.745,0.0341,-0.512
+15,3.844,0.0350,-0.492
+17,4.016,,-0.449
+18,4.097,,-0.429
+19,4.169,,
+20,4.218,,
+22,4.218,,
+23,4.204,,

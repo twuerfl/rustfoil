@@ -1,0 +1,67 @@
+# GA(W)-1 airfoil + 29%c single-slotted Fowler flap, flap deflection 20 deg (computer-design pivot setting x/c=0.920 z/c=-0.049), alpha=5 deg
+# Re=2.2e6, M=0.14 (experiment), WSU 7x10 ft tunnel 2D insert, transition fixed at 5%%c upper and lower (#80 grit). Reference chord c = flap-nested chord. 
+# Source: W.H. Wentz Jr. & H.C. Seetharam, NASA CR-2443 (1974), Fig. 32 (report p. 54); circle markers DIGITIZED from plot (+-0.03 in Cp, +-0.005 in x/c). No tabulated Cp in the report.
+# Reported in figure: cn airfoil=2.35, cn flap=0.32 (normal-force coefficients from integrated Cp, referred to c). x,y in reference-chord frame (airfoil LE at origin, deployed positions of nesting geometry in gaw1_29flap_d20.dat). Main-element lower-surface taps for x>0.71 lie on the cove/shroud surface.
+# Taps with x/c<0.012 (leading-edge region, side ambiguous), flap TE tap omitted. Surface u/l assigned by Cp ordering at equal x (the more negative Cp = upper), see notes.
+element,x,y,cp,surf
+main,0.0158,0.03359,-4.740,u
+main,0.0205,0.03776,-5.021,u
+main,0.0521,0.05669,-4.107,u
+main,0.0789,0.06669,-3.483,u
+main,0.1042,0.07400,-3.092,u
+main,0.1531,0.08455,-2.733,u
+main,0.2021,0.09223,-2.405,u
+main,0.2526,0.09790,-2.264,u
+main,0.3015,0.10167,-2.100,u
+main,0.3536,0.10407,-1.952,u
+main,0.4041,0.10487,-1.897,u
+main,0.4530,0.10434,-1.804,u
+main,0.5067,0.10211,-1.749,u
+main,0.5556,0.09855,-1.757,u
+main,0.6062,0.09281,-1.655,u
+main,0.6535,0.08534,-1.491,u
+main,0.7040,0.07547,-1.343,u
+main,0.7530,0.06441,-1.179,u
+main,0.8051,0.05157,-1.023,u
+main,0.8540,0.03881,-0.898,u
+main,0.8729,0.03371,-2.670,u
+main,0.9045,0.02517,-0.773,u
+main,0.9550,0.01133,-0.695,u
+main,0.9676,0.00980,-2.959,u
+main,0.0158,-0.02218,0.984,l
+main,0.0268,-0.02763,-4.802,l
+main,0.0410,-0.03301,0.945,l
+main,0.0647,-0.03951,0.851,l
+main,0.0916,-0.04534,0.765,l
+main,0.1421,-0.05325,0.633,l
+main,0.1926,-0.05862,0.555,l
+main,0.2447,-0.06234,0.492,l
+main,0.2952,-0.06433,0.453,l
+main,0.3457,-0.06514,0.422,l
+main,0.3962,-0.06492,0.406,l
+main,0.4451,-0.06364,0.383,l
+main,0.5004,-0.06097,0.359,l
+main,0.5478,-0.05718,0.336,l
+main,0.5998,-0.05082,0.406,l
+main,0.6456,-0.04352,0.414,l
+main,0.6993,-0.03413,0.508,l
+main,0.7498,0.00772,0.562,l
+main,0.8019,0.02113,0.672,l
+main,0.8508,0.02323,0.734,l
+main,0.9029,0.01936,0.687,l
+main,0.9550,0.01380,-0.242,l
+flap,0.9425,-0.01194,-0.031,u
+flap,0.9723,-0.01107,-0.687,u
+flap,1.0200,-0.01933,-0.960,u
+flap,1.0679,-0.03634,-0.734,u
+flap,1.1098,-0.05615,-0.398,u
+flap,1.1532,-0.08087,-0.125,u
+flap,1.1719,-0.09238,-0.008,u
+flap,0.9184,-0.03765,0.875,l
+flap,0.9308,-0.03967,0.765,l
+flap,0.9554,-0.04401,0.734,l
+flap,1.0047,-0.05255,0.703,l
+flap,1.0532,-0.06311,0.687,l
+flap,1.1010,-0.07571,0.664,l
+flap,1.1472,-0.09279,0.578,l
+flap,1.1655,-0.10098,0.500,l

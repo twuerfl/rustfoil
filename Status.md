@@ -23,17 +23,17 @@ Stand: 20.12.2026, Commit nach `1b974dc`.
 
 ### Validierung Mehrelement gegen Messungen
 
-6. Ein Hilfsagent hat Messdaten nach `/tmp/opencode/multi_meas/` geholt (Bericht `REPORT.md` dort). **Noch nicht geprüft und nicht eingecheckt.** Alle Werte sind aus Diagrammen digitalisiert (±0,03–0,05 in Cp, ±0,03 in CL):
+6. Messdaten liegen in `tests/data/multi/measured/` (Quellen und Herkunft in `README.md` dort). **Noch nicht gegen rustfoil ausgewertet, von keinem Test benutzt.** Alle Werte sind aus Diagrammen digitalisiert (±0,03–0,05 in Cp, ±0,03 in CL):
    - NLR 7301 mit Klappe, Spalt 2,6 % (AGARD AR-303, Fall A9): Geometrie, CL/CM für α = 0–16° (CD nur bei 6°), Cp bei 6,0° und 13,1°, Umschlagorte.
    - GA(W)-1 mit 29 % Fowler-Klappe (NASA CR-2443): Geometrien 0/10/20/30/40°, Cp bei 20° Klappe für α = 0/5/10°, CL-Polaren (20° und eingefahren; Zuordnung der 20°-Kurve nur mittel sicher).
    - 30P30N (NASA TM-112858): Geometrie, Polare bei Re = 9·10⁶ (CL, CD, CM, α = 0–23°), Cp bei 8,12° und 21,29° (Re = 5·10⁶, also nicht passend zur Polare), nur Teil der Messstellen (123 bzw. 112 Punkte; Vorderkanten, Slat-Cove und Hinterkanten ausgelassen).
 
-   Vor dem Einchecken klären:
+   Noch zu klären (vor einer Weitergabe der Daten oder einer Veröffentlichung als Validierung):
    - 30P30N-Geometrie stammt aus einem GPL-3-Repository unklarer Herkunft; NLR-7301-Geometrie von einer METU-Seite (Herkunft unklar); GA(W)-1-Hauptflügelaussparung rekonstruiert.
    - Momentenbezugspunkt bei NLR und 30P30N nicht belegt (c/4 angenommen).
    - Die NASA-Berichte sind gemeinfrei; AGARD AR-303: STO nennt Open Access, NTRS weist auf möglicherweise geschütztes Material hin.
    - Nicht beschafft: NLR mit 1,3 % Spalt, GA(W)-1 CD/CM, weitere GA(W)-1-Cp-Fälle, AGARD A2, NACA-Spaltklappen, 30P30N-Polare bei Re = 5·10⁶.
-   - `/tmp` ist nicht dauerhaft: Daten bei Bedarf sichern.
+   - Die Daten-Dateien wurden in rustfoil bisher nur eingelesen (reibungsfreie Rechnung läuft für alle drei Konfigurationen).
 7. Danach: reibungsfreie und viskose Rechnung gegen diese Daten, Tests mit Toleranzen passend zur Digitalisierungsgenauigkeit, Doku ergänzen.
 
 ### Einzelprofil (bekannt, akzeptiert)

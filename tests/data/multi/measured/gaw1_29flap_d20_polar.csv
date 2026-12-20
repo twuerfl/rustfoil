@@ -1,0 +1,12 @@
+# GA(W)-1 airfoil with 29%c Fowler flap, delta_f=20 deg at computer-design setting (pivot x/c=0.920, z/c=-0.049); geometry gaw1_29flap_d20.dat
+# Re=2.2e6 (experiment; Fig.7 legend Mach .21 for the force tests, pressure figures list M=.14), WSU 7x10 ft tunnel, transition fixed at 5%c both surfaces; reference chord = flap-nested chord; moments about c/4 of nested chord
+# Source: Wentz & Seetharam NASA CR-2443 (1974), Fig. 7 (p. 29). DIGITIZED from scanned plot (+-0.05 in CL). ASSIGNMENT OF THE 20 DEG CURVE IS BY SYMBOL ORDER (rounded-bottom square symbol, 4th curve from top) - MODERATE CONFIDENCE. alpha values are the nominal test angles (-2.5,0,2.5,5,10,15); the alpha=15 point is an overlap cluster of all flap settings (post-stall, CL~2.1-2.2, uncertain).
+# Cross-check: Cp figures give cn(airfoil)+cn(flap) = 1.95 (a=0), 2.67 (a=5), 3.18 (a=10) (normal force coefficients, different reference direction than CL).
+# CD and CM not digitized (Fig. 8, 9 of the report; in Fig. 9 all flap settings collapse nearly onto one common CD(CL) curve)
+alpha,cl,cd,cm
+-2.5,1.444,,
+0.0,1.799,,
+2.5,2.144,,
+5.0,2.447,,
+10.0,2.983,,
+15.0,2.129,,

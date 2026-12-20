@@ -1,0 +1,17 @@
+# GA(W)-1 airfoil with 29%c Fowler flap NESTED (delta_f=0; geometry gaw1_29flap_d0.dat)
+# Re=2.2e6, M~0.14-0.21 (Fig.7 legend: Mach .21 experiment), WSU 7x10 ft tunnel, transition fixed at 5%c both surfaces (#80 grit), classical 2D wall corrections applied; reference chord = nested chord; moments about c/4
+# Source: Wentz & Seetharam NASA CR-2443 (1974), Fig. 7 (p. 29) "Lift, Theory and Experiment, 29%c Model" (square symbols). DIGITIZED from the scanned plot (+-0.05 in CL, +-0.2 deg in alpha; graph paper is skewed ~0.7 deg, corrected). The report contains no tabulated force data.
+# CD and CM: not digitized (Fig. 9 CD vs CL, Fig. 8 CM vs alpha in the report)
+alpha,cl,cd,cm
+-2,0.182,,
+0,0.425,,
+2,0.643,,
+4,0.835,,
+6,1.024,,
+8,1.215,,
+10,1.352,,
+12,1.454,,
+14,1.530,,
+16,1.552,,
+18,1.520,,
+20,1.266,,

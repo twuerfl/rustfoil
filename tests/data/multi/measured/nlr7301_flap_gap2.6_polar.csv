@@ -1,0 +1,24 @@
+# NLR 7301 airfoil + 32%c trailing-edge flap (delta_f=20 deg, gap 2.6%c, overlap 5.3%c); geometry: nlr7301_flap_gap2.6.dat
+# Re=2.51e6 (based on retracted chord c=0.57 m), M=0.185, transition FREE (natural; LE laminar bubble, transition positions see notes), NLR LST 3m x 2m, wall-blowing BLC, classical wall corrections applied
+# Reference chord = 1 (retracted airfoil chord). Moment reference point: NOT stated in AGARD A9 text (assumed c/4 of retracted chord -- UNVERIFIED)
+# CL, CM: DIGITIZED (+-0.005) from the NLR data curve ("Van den Berg (NLR)", square symbols) in Fig. 17/18 of C.P. van Dam et al., AIAA SciTech 2021 (NASA NTRS 20210025480, public domain), which re-plots the AGARD-AR-303 A9 data. Alpha values of the squares read 0,1,..,6 then 7.1,8.1,... (integer spacing +0.1 deg shift after 6 deg; matches the 6.0/10.1/13.1 deg survey angles of the AGARD text). Stated accuracy: CL +-0.01, CM +-0.005, CD +-2%
+# CL(6.0)=2.416 is quoted numerically in van Dam Fig.16 caption; CD(6.0)=0.0229 and CL=2.42 quoted in Hosseini et al. (NTRS 20190031725, Table 2) as experimental value; no other CD numbers found in free sources. CD from wake traverse exists in AGARD only at 6.0, 10.1, 13.1 deg (tables on floppy / NLR TR 79009 U, not freely available).
+# Stall: abrupt CL loss between 14.1 and 15.1 deg (separation at wing TE)
+alpha,cl,cd,cm
+0.0,1.636,,-0.458
+1.0,1.774,,-0.462
+2.0,1.908,,-0.465
+3.0,2.032,,-0.468
+4.0,2.167,,-0.471
+5.0,2.287,,-0.471
+6.0,2.414,0.0229,-0.472
+7.1,2.531,,-0.471
+8.1,2.651,,-0.470
+9.1,2.768,,-0.468
+10.1,2.875,,-0.463
+11.1,2.971,,-0.458
+12.1,3.063,,-0.450
+13.1,3.138,,-0.441
+14.1,3.193,,-0.427
+15.1,2.029,,-0.521
+16.1,1.943,,
