@@ -5,7 +5,7 @@
 //! attached range, as in `tools/compare_measured.py` (here with 1 deg polar steps).
 //!
 //! The limits hold the calibrated state; the deviations themselves are mostly shared with
-//! XFOIL (tunnel incidence offsets, trip and flap-hinge details, see `README.md`).
+//! XFOIL (tunnel incidence offsets, trip and flap-hinge details, see `docs/validation.md`).
 
 use rayon::prelude::*;
 use rustfoil::{Airfoil, FlapSpec, OperatingConditions, Polar, builtin_airfoil};
