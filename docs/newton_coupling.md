@@ -199,6 +199,21 @@ Hinterkantenwerte (Massenerhaltung).
   Rechenzeit (Newton-Iterationen je Polare, Schritt 1°): NACA 4412 −8…16° 2900 → 710,
   NLF −4…8° 15 300 → 3250.
 
+  Nachtrag 5 (Rechenzeit):
+  - Lineares System: Nur die Massendefekt-Spalten sind voll besetzt (über die
+    Randgeschwindigkeit). Die Jacobi-Matrix wird getrennt gespeichert (dünne Spalten als
+    Listen je Zeile, Massendefekt-Spalten zeilenweise dicht, `src/bordered_lu.rs`). Gauß mit
+    Spaltenpivotsuche eliminiert zuerst die dünnen Spalten (berührt nur wenige Zeilen), das
+    verbleibende Schur-Komplement (≈ N × N) zerlegt faer sequentiell; Threads lohnen bei
+    dieser Größe nicht (mit Threads dreimal so viel CPU-Zeit). Gleiche Stabilität wie die
+    dichte Zerlegung, Ergebnisse auf 5 Stellen identisch.
+  - Die Startlösung des Verdrängungskörper-Lösers wird nur noch berechnet, wenn sie
+    gebraucht wird (kein Vorgängerzustand, Rückfall, Polaren Typ 2/3).
+  - Innerhalb von Polaren kein zusätzlicher Anlauf von α = 0 mehr bei Fehlschlag: in allen
+    Testpolaren ohne Wirkung auf die Konvergenz, aber bis zur Hälfte der Rechenzeit.
+  Wandzeit (160 Panels, 1°): NACA 4412 −8…16° 6,2 s → 1,0 s; NLF −4…8° 57 s → 3,1 s.
+  Testsuite: Gitterunabhängigkeit 202 s → 14 s.
+
   Im Bereich anliegender Strömung ist Newton genauer, bei hohen Anstellwinkeln schlechter
   (zu frühe Ablösung, nicht konvergierte Punkte), deshalb bleibt der bisherige Löser
   Standard. Offen: hohe Anstellwinkel; nicht konvergierte Punkte bei negativen Winkeln

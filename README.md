@@ -171,7 +171,7 @@ Klappen (0,25c-Klappe, Re = 10⁶, NACA 0009/0012/2412/4412/23012, δ = −10…
 
 Modus `newton`:
 
-- Rechenzeit einer Polare höher als im Modus `hybrid` (Fortsetzung von Punkt zu Punkt, je Richtung sequentiell; NACA 4412, −8…16° in 1°-Schritten: etwa 700 Newton-Iterationen).
+- Polaren werden von Punkt zu Punkt fortgesetzt, je Richtung sequentiell (nur zwei Threads). Rechenzeit mit 160 Panels, 1°-Schritte: NACA 4412 −8…16° etwa 1 s, NLF(1)-0215F bei Re = 8·10⁶ −4…8° etwa 3 s. Nicht konvergierende Punkte kosten am meisten (die ganze Rückfallkaskade).
 - Nicht konvergierte Punkte liefern das `hybrid`-Ergebnis; Polaren können dort springen. Bekannt: NLF(1)-0215F bei Re = 8·10⁶ und α = −4° (Vorderkantenblase der Unterseite). `RUSTFOIL_NEWTON_FALLBACK=1` meldet solche Punkte auf stderr.
 - Bei 10…16° liegt CL 0,03–0,06 unter XFOIL (Ablösung zu stark).
 - Wo die Anfachung über eine lange Strecke knapp unter Ncrit bleibt (z. B. GU25-5(11)8 bei Re = 2,5·10⁶, Unterseite), springt der Umschlagort schon bei kleinen Änderungen um 0,1–0,2 c; XFOIL zeigt dort dasselbe Verhalten, landet aber nicht immer am selben Ort.

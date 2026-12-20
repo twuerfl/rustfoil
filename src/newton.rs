@@ -21,9 +21,9 @@
 #![allow(clippy::needless_range_loop)] // index form is clearer for the coupled system
 
 use crate::bl_equations::{self as ble, Node, Params, Regime, Span};
-use crate::bordered_lu::BorderedLu;
+use crate::bordered_lu::{BorderedLu, BorderedMatrix};
 use crate::boundary_layer::{
-    AeroPointResult, BlStation, OperatingConditions, SolverMode, SurfaceBoundaryLayer,
+    AeroPointResult, BlStation, OperatingConditions, PolarType, SolverMode, SurfaceBoundaryLayer,
 };
 use crate::error::Result;
 use crate::interaction::Interaction;
@@ -31,6 +31,7 @@ use crate::panel::PanelSolver;
 use crate::turbulent::{self, TurbState};
 use faer::Mat;
 use faer::linalg::solvers::{PartialPivLu, Solve};
+use std::cell::OnceCell;
 
 /// Maximum number of Newton iterations.
 const MAX_NEWTON: usize = 60;
@@ -259,6 +260,15 @@ impl<'a> System<'a> {
 
     fn n_m(&self) -> usize {
         self.n + self.nw - 1
+    }
+
+    /// Marks the mass-defect columns of the Jacobian (dense through the edge velocities).
+    fn dense_columns(&self) -> Vec<bool> {
+        let mut dense = vec![false; self.dim()];
+        for c in 0..self.n_m() {
+            dense[self.m_col(c)] = true;
+        }
+        dense
     }
 
     fn base(&self, r: NodeRef) -> usize {
@@ -720,7 +730,7 @@ impl<'a> System<'a> {
     #[allow(clippy::too_many_arguments)]
     fn add_block(
         &self,
-        jac: &mut Mat<f64>,
+        jac: &mut BorderedMatrix,
         res: &mut [f64],
         row: usize,
         r: &[f64],
@@ -729,15 +739,15 @@ impl<'a> System<'a> {
         b: NodeRef,
         shift: Option<&[f64]>,
     ) {
-        let nm = self.n_m();
+        // The dense columns of `jac` are the mass-defect columns in their order
         for (e, re) in r.iter().enumerate() {
             let rr = row + e;
             res[rr] = *re;
             if let Some(ds) = shift
                 && jl[e][8] != 0.0
             {
-                for c in 0..nm {
-                    jac[(rr, self.m_col(c))] += jl[e][8] * ds[c];
+                for (x, d) in jac.dense_row_mut(rr).iter_mut().zip(ds) {
+                    *x += jl[e][8] * d;
                 }
             }
             for (off, nd) in [(0, a), (4, Some(b))] {
@@ -750,8 +760,8 @@ impl<'a> System<'a> {
                 }
                 let d_ue = jl[e][off + 3];
                 if d_ue != 0.0 {
-                    for c in 0..nm {
-                        jac[(rr, self.m_col(c))] += d_ue * self.due_dm(nd, c);
+                    for (c, x) in jac.dense_row_mut(rr).iter_mut().enumerate() {
+                        *x += d_ue * self.due_dm(nd, c);
                     }
                 }
             }
@@ -759,10 +769,10 @@ impl<'a> System<'a> {
     }
 
     /// Residual vector and Jacobian of the whole system.
-    fn assemble(&self) -> (Vec<f64>, Mat<f64>) {
+    fn assemble(&self) -> (Vec<f64>, BorderedMatrix) {
         let dim = self.dim();
         let mut res = vec![0.0; dim];
-        let mut jac = Mat::<f64>::zeros(dim, dim);
+        let mut jac = BorderedMatrix::zeros(&self.dense_columns());
         let p = self.p;
         let ds_stag = self.stagnation_sensitivity();
         for (side, (idx, xi)) in self.sides().into_iter().enumerate() {
@@ -1125,10 +1135,6 @@ pub(crate) fn solve(
     let n = solver.n_nodes;
     let mut sys = System::start(solver, alpha_deg, p, xtr, start);
     let nw = sys.nw;
-    let mut dense_cols = vec![false; sys.dim()];
-    for c in 0..sys.n_m() {
-        dense_cols[sys.m_col(c)] = true;
-    }
 
     let mut converged = false;
     let mut iterations = 0;
@@ -1150,15 +1156,16 @@ pub(crate) fn solve(
         }
         let dim = res.len();
         let rhs: Vec<f64> = res.iter().map(|r| -r).collect();
-        let dx = match BorderedLu::new(&jac, &dense_cols) {
-            Some(lu) => lu.solve(&rhs),
-            None => {
-                let sol =
-                    PartialPivLu::new(jac.as_ref())
+        // Dense LU only if the sparse elimination finds no pivot
+        let dx =
+            match BorderedLu::new(jac.clone()) {
+                Some(lu) => lu.solve(&rhs),
+                None => {
+                    let sol = PartialPivLu::new(jac.to_dense().as_ref())
                         .solve(Mat::<f64>::from_fn(dim, 1, |i, _| rhs[i]));
-                (0..dim).map(|i| sol[(i, 0)]).collect()
-            }
-        };
+                    (0..dim).map(|i| sol[(i, 0)]).collect()
+                }
+            };
         if dx.iter().any(|v| !v.is_finite()) {
             break;
         }
@@ -1401,8 +1408,16 @@ fn point(
         mode: SolverMode::HybridCoupled,
         ..*cond
     };
-    let start = coupled.solve_viscous(alpha_deg, &start_cond)?;
-    let (re, mach) = (start.reynolds_eff, start.mach_eff);
+    // Displacement-body result: starting solution without a neighbouring state, result if
+    // Newton fails, and the effective Reynolds / Mach numbers of type 2 and 3 polars (from
+    // its lift). Computed only when needed.
+    let hybrid: OnceCell<AeroPointResult> = OnceCell::new();
+    if cond.polar_type != PolarType::Type1 {
+        let _ = hybrid.set(coupled.solve_viscous(alpha_deg, &start_cond)?);
+    }
+    let (re, mach) = hybrid
+        .get()
+        .map_or((cond.reynolds, cond.mach), |s| (s.reynolds_eff, s.mach_eff));
     let target = Params::new(re, cond.n_crit);
     // Homotopy parameter t in [0, 1]: shear stress at transition and amplification in
     // separated flow between their homotopy start and their actual values
@@ -1444,10 +1459,20 @@ fn point(
     };
     let sol = prev
         .and_then(|state| continuation(&run, state, alpha_deg))
-        .or_else(|| run(alpha_deg, Start::Hybrid([&start.upper_bl, &start.lower_bl])))
         .or_else(|| {
-            // Continuation from zero incidence, where the boundary layers are mildest
-            if alpha_deg.abs() < CONT_STEP_MIN {
+            let start = match hybrid.get() {
+                Some(s) => s,
+                None => {
+                    let s = coupled.solve_viscous(alpha_deg, &start_cond).ok()?;
+                    hybrid.get_or_init(|| s)
+                }
+            };
+            run(alpha_deg, Start::Hybrid([&start.upper_bl, &start.lower_bl]))
+        })
+        .or_else(|| {
+            // Continuation from zero incidence, where the boundary layers are mildest (not
+            // within sweeps: their chain has come from there already)
+            if alpha_deg.abs() < CONT_STEP_MIN || prev.is_some() {
                 return None;
             }
             let zero = coupled.solve_viscous(0.0, &start_cond).ok()?;
@@ -1459,11 +1484,16 @@ fn point(
         if std::env::var("RUSTFOIL_NEWTON_FALLBACK").is_ok() {
             eprintln!("newton: alpha {alpha_deg} not converged, displacement-body result");
         }
+        let start = match hybrid.into_inner() {
+            Some(s) => s,
+            None => coupled.solve_viscous(alpha_deg, &start_cond)?,
+        };
         return Ok((start, None));
     };
     let state = sol.state.clone();
+    let cl_inviscid = coupled.solve_alpha(alpha_deg, cond.mach).cl;
     Ok((
-        result(coupled, alpha_deg, cond, re, mach, &sol, start.cl_inviscid),
+        result(coupled, alpha_deg, cond, re, mach, &sol, cl_inviscid),
         Some(state),
     ))
 }
