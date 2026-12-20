@@ -191,7 +191,7 @@ Modus `hybrid`:
 | `tools/fetch_xfoil_reference.py` | Lädt XFOIL-Referenzpolaren von airfoiltools.com nach `tests/data/` (nur Standardbibliothek) |
 | `tools/compare_xfoil.py` | Vergleichstabelle und RMS-Abweichungen rustfoil ↔ XFOIL |
 | `tools/plot_example.py` | Erzeugt `docs/example.png` (Geometrie, Cp, Polaren); `uv run tools/plot_example.py` installiert matplotlib temporär |
-| `tools/fetch_measurements.py` | Lädt Windkanalmessungen (NASA TMR: NACA 0012; UIUC LSATs: E387, SD7037/S7012 mit Klappe, NACA 2414/2415) nach `tests/data/measured/` |
+| `tools/fetch_measurements.py` | Lädt Windkanalmessungen (NASA TMR: NACA 0012; UIUC LSATs: E387, SD7037/S7012 mit Klappe, NACA 2414/2415, Laminarprofile SD7003, FX 63-137, RG15, SD6060, NACA 64A010, MH32, SD7062, SG6043, teils mit Stolperband) nach `tests/data/measured/` |
 | `tools/compare_measured.py` | rustfoil (und lokales XFOIL) gegen die Messungen: ΔCl bei gleichem α, ΔCd bei gleichem Cl, Rückfälle |
 | `tools/xtr_scan.py` | Umschlagorte, CD und CL in Blasenfällen gegen ein lokales XFOIL-Binary |
 | `tools/implied_ctau.py` | Aus einem XFOIL-Grenzschicht-Dump rückgerechnete Schubspannung C_τ |

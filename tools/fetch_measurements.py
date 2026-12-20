@@ -8,8 +8,10 @@ tests/measured_regression.rs and tools/compare_measured.py).
 Sources:
 - NASA Turbulence Modeling Resource (public domain): NACA 0012 at Re = 6e6, Abbott & von
   Doenhoff (free transition, digitized) and Ladson, NASA TM 4074 (80-grit trip).
-- UIUC Low-Speed Airfoil Tests, Summary of Low-Speed Airfoil Data Vols. 2 and 3 (Selig et
-  al.): E387, SD7037 (B) and S7012 (B) with 0/5/10 deg flap. Distributed under the UIUC
+- UIUC Low-Speed Airfoil Tests, Summary of Low-Speed Airfoil Data Vols. 1-3 (Selig et
+  al.): E387, SD7037 (B) and S7012 (B) with 0/5/10 deg flap, NACA 2414/2415 and the laminar
+  airfoils SD7003, FX 63-137, RG15, SD6060, NACA 64A010, MH32, SD7062 and SG6043 (the last
+  two also with zigzag trips). Distributed under the UIUC
   conditions (GPL): GPL.TXT, MANIFEST.TXT and the copyright notice are copied alongside.
 
 Every CSV starts with `# key: value` lines (name, source, geometry, flap, xtr, mach, ncrit)
@@ -57,10 +59,33 @@ UIUC_CASES = [
       "xtr": UIUC_SEAL_XTR}),
     ("naca2414_uiuc", "02", "NACA 2414", "clean", {"geometry": "naca 2414"}),
     ("naca2415_uiuc", "02", "NACA 2415", "clean", {"geometry": "naca 2415"}),
+    # Laminar sailplane and model airfoils (free transition unless noted)
+    ("sd7003_uiuc", "01", "SD7003", "clean", {"geometry": "tests/data/airfoils/sd7003.dat"}),
+    ("fx63137_uiuc", "01", "FX 63-137 (B)", "clean",
+     {"geometry": "tests/data/airfoils/fx63137.dat"}),
+    ("rg15_uiuc", "01", "RG15 (B)", "clean", {"geometry": "tests/data/airfoils/rg15.dat"}),
+    ("sd6060_uiuc", "01", "SD6060", "clean", {"geometry": "tests/data/airfoils/sd6060.dat"}),
+    ("naca64a010_uiuc", "01", "NACA 64A010", "clean",
+     {"geometry": "tests/data/airfoils/naca64a010.dat"}),
+    ("mh32_uiuc", "02", "MH32", "clean", {"geometry": "tests/data/airfoils/mh32.dat"}),
+    ("sd7062_uiuc", "03", "SD7062 (B)", "clean", {"geometry": "tests/data/airfoils/sd7062.dat"}),
+    ("sd7062_trip_uiuc", "03", "SD7062 (B)",
+     'Zig-Zag trip type "C" @ u.s. x/c=2% & l.s. x/c=5% (h = 0.023")',
+     {"geometry": "tests/data/airfoils/sd7062.dat", "xtr": "0.02 0.05",
+      "note": "zigzag trip; its roughness drag is not part of the computation"}),
+    ("sg6043_uiuc", "03", "SG6043", "clean", {"geometry": "tests/data/airfoils/sg6043.dat"}),
+    ("sg6043_trip_uiuc", "03", "SG6043",
+     'Zigzag trip Type C (h = 0.023") @ 2% u.s. & 5% l.s. (Cm @ 500,000 is incorrect)',
+     {"geometry": "tests/data/airfoils/sg6043.dat", "xtr": "0.02 0.05",
+      "note": "zigzag trip; its roughness drag is not part of the computation"}),
 ]
 # Lowest Reynolds number kept (below, the bubbles dominate and the data scatter strongly)
 UIUC_RE_MIN = 90_000
-COORDS = {"e387.dat": "e387.dat", "sd7037.dat": "sd7037.dat", "s7012.dat": "s7012.dat"}
+# Runs with fewer points are repeats of single incidences
+UIUC_RUN_MIN = 5
+COORDS = {n: n for n in ("e387.dat", "sd7037.dat", "s7012.dat", "sd7003.dat", "fx63137.dat",
+                         "rg15.dat", "sd6060.dat", "naca64a010.dat", "mh32.dat", "sd7062.dat",
+                         "sg6043.dat")}
 
 
 def get(url: str) -> bytes:
@@ -139,7 +164,8 @@ def uiuc():
         z = vols[vol]
         drag = z.read(f"volume{vol}/DRAG{vol}.TXT").decode("latin-1")
         runs = next(r for a, c, r in uiuc_blocks(drag) if a == airfoil and c == comment)
-        rows = [(re, a, cl, cd) for re, pts in runs if re >= UIUC_RE_MIN for a, cl, cd in pts]
+        rows = [(re, a, cl, cd) for re, pts in runs
+                if re >= UIUC_RE_MIN and len(pts) >= UIUC_RUN_MIN for a, cl, cd in pts]
         header = {
             "name": f"{airfoil}, {comment}",
             "source": f"UIUC LSATs, Summary of Low-Speed Airfoil Data Vol. {int(vol)}, "
@@ -157,7 +183,7 @@ def uiuc():
         notes = notes[: notes.index("\n\n")]
     (OUT / "UIUC_NOTICE.TXT").write_text(
         "The files *_uiuc.csv contain data of the UIUC Low-Speed Airfoil Tests program\n"
-        "(Selig, M.S. et al., Summary of Low-Speed Airfoil Data, Vols. 2 and 3, SoarTech\n"
+        "(Selig, M.S. et al., Summary of Low-Speed Airfoil Data, Vols. 1-3, SoarTech\n"
         "Publications, Virginia Beach, VA; https://m-selig.ae.illinois.edu/uiuc_lsat.html),\n"
         "reformatted by tools/fetch_measurements.py. Copyright notice of the original data:\n\n"
         + notes + "\n")

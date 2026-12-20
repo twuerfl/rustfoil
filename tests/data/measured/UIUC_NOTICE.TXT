@@ -1,5 +1,5 @@
 The files *_uiuc.csv contain data of the UIUC Low-Speed Airfoil Tests program
-(Selig, M.S. et al., Summary of Low-Speed Airfoil Data, Vols. 2 and 3, SoarTech
+(Selig, M.S. et al., Summary of Low-Speed Airfoil Data, Vols. 1-3, SoarTech
 Publications, Virginia Beach, VA; https://m-selig.ae.illinois.edu/uiuc_lsat.html),
 reformatted by tools/fetch_measurements.py. Copyright notice of the original data:
 
