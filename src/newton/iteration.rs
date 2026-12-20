@@ -393,7 +393,9 @@ pub(crate) fn solve(
     }
     if std::env::var("RUSTFOIL_NEWTON_TRACE").is_ok() {
         eprintln!(
-            "solve alpha {alpha_deg:.4} freeze {freeze}: converged {converged}, {iterations} it"
+            "solve alpha {alpha_deg:.4} re {:.0} freeze {freeze}: converged {converged}, \
+             {iterations} it",
+            sys.p.re
         );
     }
 

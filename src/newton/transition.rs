@@ -13,6 +13,12 @@ const FT_HYSTERESIS: f64 = 0.05;
 /// is reset to satisfy the equation.
 const CTAU_RESET: f64 = 0.7;
 
+/// A node leaving the turbulent part takes over its laminar solution if that is attached
+/// (shape factor up to `LAMINAR_RESET_H`) or changes the mass defect by at most
+/// `LAMINAR_RESET_MAX` (relative).
+const LAMINAR_RESET_H: f64 = 4.0;
+const LAMINAR_RESET_MAX: f64 = 0.3;
+
 impl System<'_> {
     /// Regime of the first turbulent node of each surface: transition interval.
     pub(super) fn mark_transition_nodes(&mut self) {
@@ -129,9 +135,16 @@ impl System<'_> {
                     self.regime[ib] = Regime::Laminar;
                     if was_turb && let Some(lam) = lam {
                         self.x[3 * ib] = lam.s1;
-                        self.x[3 * ib + 1] = lam.theta;
-                        self.x[3 * ib + 2] = self.sgn(ib) * lam.m;
-                        changed = true;
+                        // In separated flow the direct laminar solution is ill-conditioned:
+                        // a large change of the mass defect would upset the edge velocities
+                        // of the neighbours, so the node then keeps theta and m
+                        if lam.h() <= LAMINAR_RESET_H
+                            || (lam.m / b.m - 1.0).abs() <= LAMINAR_RESET_MAX
+                        {
+                            self.x[3 * ib + 1] = lam.theta;
+                            self.x[3 * ib + 2] = self.sgn(ib) * lam.m;
+                            changed = true;
+                        }
                     }
                 }
             }

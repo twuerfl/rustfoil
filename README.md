@@ -140,6 +140,8 @@ cargo test --release
 | `tests/wide_alpha_verification.rs` | α = −12…16° bei Re = 3·10⁶: Auftriebsanstieg, Widerstandsanstieg, Wandern von Umschlag- und Ablösepunkt, Monotonie, plausibles $C_{L,\max}$ |
 | `tests/flap_verification.rs` | Klappenwirksamkeit τ und $\partial C_m/\partial\delta$ nach Glauert (1927), 0,20c-Klappe nach NACA Rep. 661 (ΔCL, ΔCm, Ch); Klappen-Sweep (δ = −10…15°): Konvergenz, Cl(α)-Verlauf, viskose Wirksamkeit |
 | `tests/correlation_12_airfoils.rs` | 12 Referenzprofile (Nullauftriebswinkel, Anstieg, Cd-Bereiche, Re- und Klappeneinfluss) |
+| `tests/bubble_regression.rs` | 26 Ablöseblasen-Fälle gegen XFOIL 6.99 (Umschlagort, CD, CL) |
+| `tests/measured_regression.rs` | 21 Windkanal-Messreihen (siehe unten): RMS ΔCL bei gleichem α und ΔCD bei gleichem CL je Messreihe |
 
 Abweichung gegenüber XFOIL (Re = 10⁶, `python3 tools/compare_xfoil.py`), Standardmodus `newton`:
 
@@ -153,6 +155,22 @@ Abweichung gegenüber XFOIL (Re = 10⁶, `python3 tools/compare_xfoil.py`), Stan
 NACA 0009 mit 0,25c-Klappe gegen XFOIL 6.99 (α = −4…8°, `tools/compare_local_xfoil.py`), RMS ΔCL / ΔCD: 0° 0,005 / 0,8 %, 5° 0,008 / 2,1 %, 10° 0,008 / 1,7 %, 15° 0,027 / 16 % (15°: bei α = 8° ist XFOIL selbst mehrdeutig, Cd 0,024 oder 0,031 je nach Vorgeschichte; ohne diesen Punkt ≈ 5 %).
 
 Laminare Ablöseblasen (Vorderkante, Klappenknick, Hinterkante; 26 Fälle, `tools/xtr_scan.py`): RMS des Umschlagorts 0,02 c, RMS ΔCD/CD 3,6 %. NLF(1)-0215F bei Re = 8·10⁶ (α = −4…8°): CL 2–3 % und CD 2–5 % über XFOIL.
+
+### Vergleich mit Windkanalmessungen
+
+`tests/data/measured/` (`tools/fetch_measurements.py`): NACA 0012 bei Re = 6·10⁶ (Abbott & von Doenhoff; Ladson, NASA TM 4074, mit Stolperband; über NASA TMR) und 19 Messreihen der UIUC Low-Speed Airfoil Tests bei Re = 10⁵…5·10⁵ (E387, NACA 2414/2415, SD7037 und S7012 mit 0/5/10° Klappe, die Laminarprofile SD7003, FX 63-137, RG15, SD6060, NACA 64A010, MH32, SD7062 und SG6043, die letzten beiden auch mit Stolperband). *The UIUC data were produced under the UIUC Low-Speed Airfoil Tests program* (Selig et al., Summary of Low-Speed Airfoil Data Vols. 1–3); Lizenzbedingungen in `tests/data/measured/UIUC_NOTICE.TXT` und `GPL.TXT`.
+
+RMS über den Bereich anliegender Strömung, ΔCL bei gleichem α, ΔCD/CD bei gleichem CL (`python3 tools/compare_measured.py`, XFOIL 6.99 auf derselben Geometrie):
+
+| Gruppe | rustfoil ΔCL / ΔCD | XFOIL ΔCL / ΔCD |
+| :--- | :---: | :---: |
+| NACA 0012 (Re 6·10⁶) | 0,03–0,07 / 7–11 % | 0,03–0,07 / 6–12 % |
+| Laminarprofile ohne Klappe (Re 10⁵–5·10⁵) | 0,03–0,13 / 8–16 % | 0,04–0,13 / 8–19 % |
+| Mit Stolperband (SD7062, SG6043) | 0,06–0,07 / 16–26 % | 0,02–0,05 / 14–22 % |
+| SD7037/S7012 mit 5/10° Klappe | 0,10–0,22 / 15–25 % | 0,08–0,20 / 14–24 % |
+| **alle 21 Messreihen** | **0,095 / 14,2 %** | **0,089 / 14,8 %** |
+
+Beide Codes weichen ähnlich stark und meist in dieselbe Richtung ab: bei UIUC liegt CL rechnerisch etwa 0,05 zu hoch (≈ 0,4° Winkelversatz), die Klappen der UIUC-Modelle (Bandscharnier, Spaltabdeckung) wirken in der Messung deutlich schwächer als die ideal glatte Wölbklappe der Rechnung, und der Rauigkeitswiderstand der Stolperbänder ist nicht modelliert.
 
 Modus `hybrid`:
 
@@ -172,7 +190,8 @@ Klappen (0,25c-Klappe, Re = 10⁶, NACA 0009/0012/2412/4412/23012, δ = −10…
 Modus `newton`:
 
 - Polaren werden von Punkt zu Punkt fortgesetzt, je Richtung sequentiell (nur zwei Threads). Rechenzeit mit 160 Panels, 1°-Schritte: NACA 4412 −8…16° etwa 1 s, NLF(1)-0215F bei Re = 8·10⁶ −4…8° etwa 3 s. Nicht konvergierende Punkte kosten am meisten (die ganze Rückfallkaskade).
-- Nicht konvergierte Punkte liefern das `hybrid`-Ergebnis; Polaren können dort springen. Bekannt: NLF(1)-0215F bei Re = 8·10⁶ und α = −4° (Vorderkantenblase der Unterseite). `RUSTFOIL_NEWTON_FALLBACK=1` meldet solche Punkte auf stderr.
+- Nicht konvergierte Punkte liefern das `hybrid`-Ergebnis; Polaren können dort springen. Bekannt: NLF(1)-0215F bei Re = 8·10⁶ und α = −4° (Vorderkantenblase der Unterseite), NACA 0012 bei Re = 6·10⁶ mit Umschlag bei 5 % oberhalb α ≈ 12°, FX 63-137 bei Re = 10⁵ (einzelne Punkte). `RUSTFOIL_NEWTON_FALLBACK=1` meldet solche Punkte auf stderr.
+- Unter Re = 10⁶ konvergiert ein Punkt mit langen laminaren Ablöseblasen oft nur über die Fortsetzung in der Reynoldszahl (Start bei 4·Re, mindestens 10⁶); solche Punkte kosten ein Mehrfaches an Rechenzeit.
 - Bei 10…16° liegt CL 0,03–0,06 unter XFOIL (Ablösung zu stark).
 - Wo die Anfachung über eine lange Strecke knapp unter Ncrit bleibt (z. B. GU25-5(11)8 bei Re = 2,5·10⁶, Unterseite), springt der Umschlagort schon bei kleinen Änderungen um 0,1–0,2 c; XFOIL zeigt dort dasselbe Verhalten, landet aber nicht immer am selben Ort.
 

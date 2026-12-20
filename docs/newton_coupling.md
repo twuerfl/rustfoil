@@ -221,6 +221,26 @@ Hinterkantenwerte (Massenerhaltung).
   Homotopie, Fortsetzung, Polaren), `result.rs` (Beiwerte), `tests.rs`. Die Konstanten
   stehen jeweils in dem Modul, das sie verwendet.
 
+  Nachtrag 6 (kleine Reynoldszahlen, Vergleich mit Messungen):
+  - Der Vergleich mit Windkanalmessungen (`tools/compare_measured.py`,
+    `tests/measured_regression.rs`) zeigte bei Re 10⁵–3·10⁵ viele Rückfälle (etwa 250 von
+    rund 1000 Polarpunkten; FX 63-137 bei Re 2·10⁵ an keinem Punkt konvergiert), mit
+    schlechten Ergebnissen des Verdrängungskörpers (dort Cl teils über dem reibungsfreien
+    Wert). Mehr Iterationen helfen nicht (300 statt 60 ohne Wirkung).
+  - Neue letzte Stufe der Rückfallkaskade unter Re = 10⁶: Fortsetzung in der Reynoldszahl.
+    Anlauf bei 4·Re (mindestens 10⁶), wo keine langen laminaren Blasen auftreten, dann
+    geometrisch mit Faktor 0,7 auf den Zielwert; ein scheiternder Schritt wird (im
+    Logarithmus) halbiert, bis zum Faktor 0,95. Über 10⁶ ohne Nutzen, deshalb dort nicht.
+  - Wird ein turbulenter Knoten wieder laminar und ist seine laminare Lösung abgelöst
+    (H > 4) und ändert den Massendefekt um mehr als 30 %, behält er θ und m und übernimmt
+    nur die Anfachung. Die direkte laminare Lösung ist in abgelöster Strömung schlecht
+    konditioniert; der Sprung im Massendefekt kehrte an den Nachbarknoten die
+    Randgeschwindigkeit um (SD6060, Re 1,8·10⁵: Iteration endete bei |R| ≈ 6·10⁷).
+  Ergebnis: Rückfälle in den 21 Messreihen von etwa 250 auf 4 (FX 63-137 bei Re 10⁵: 1,
+  NACA 0012 Ladson bei hohem α: 3). RMS gegen die Messungen über alle Reihen
+  ΔCl 0,122 → 0,095, ΔCd 17 % → 14,2 % (XFOIL 0,089 / 14,8 %). XFOIL-Vergleiche bei Re 10⁶
+  und der Blasen-Testsatz unverändert.
+
   Im Bereich anliegender Strömung ist Newton genauer, bei hohen Anstellwinkeln schlechter
   (zu frühe Ablösung, nicht konvergierte Punkte), deshalb bleibt der bisherige Löser
   Standard. Offen: hohe Anstellwinkel; nicht konvergierte Punkte bei negativen Winkeln

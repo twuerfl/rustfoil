@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! Operating points and sweeps: fallback cascade (transition held, homotopy in the bubble
-//! parameters), continuation in incidence and the displacement-body fallback.
+//! parameters), continuation in incidence and in the Reynolds number, and the
+//! displacement-body fallback.
 
 use super::result::result;
 use super::*;
@@ -103,13 +104,13 @@ fn point(
     let target = Params::new(re, cond.n_crit);
     // Homotopy parameter t in [0, 1]: shear stress at transition and amplification in
     // separated flow between their homotopy start and their actual values
-    let attempt = |alpha: f64, s: Start, t: f64, freeze: bool| {
+    let attempt_re = |re: f64, alpha: f64, s: Start, t: f64, freeze: bool| {
         let h0 = H_TR_HOMOTOPY_START.min(target.h_tr_max);
         let p = Params {
             h_tr_max: h0 + t * (target.h_tr_max - h0),
             af_sep: t * target.af_sep,
             ctau_tr_factor: 1.0 + t * (target.ctau_tr_factor - 1.0),
-            ..target
+            ..Params::new(re, cond.n_crit)
         };
         let sol = solve(
             coupled,
@@ -124,7 +125,8 @@ fn point(
     // Free transition first; if that fails, again with the transition held at first; if
     // that fails too, with a weaker shear stress at transition in separation bubbles,
     // continued to the actual value
-    let run = |alpha: f64, s: Start| {
+    let run_re = |re: f64, alpha: f64, s: Start| {
+        let attempt = |alpha: f64, s: Start, t: f64, f: bool| attempt_re(re, alpha, s, t, f);
         let direct = |h: f64| {
             [false, true]
                 .into_iter()
@@ -139,6 +141,7 @@ fn point(
             Some(sol)
         })
     };
+    let run = |alpha: f64, s: Start| run_re(re, alpha, s);
     let sol = prev
         .and_then(|state| continuation(&run, state, alpha_deg))
         .or_else(|| {
@@ -160,6 +163,25 @@ fn point(
             let zero = coupled.solve_viscous(0.0, &start_cond).ok()?;
             let anchor = run(0.0, Start::Hybrid([&zero.upper_bl, &zero.lower_bl]))?;
             continuation(&run, &anchor.state, alpha_deg)
+        })
+        .or_else(|| {
+            // Continuation in the Reynolds number from a larger one, where long laminar
+            // separation bubbles are absent (low Reynolds numbers)
+            if re >= RE_CONT_MIN {
+                return None;
+            }
+            let re_hi = (RE_CONT_FACTOR * re).max(RE_CONT_MIN);
+            let hi_cond = OperatingConditions {
+                reynolds: re_hi,
+                ..start_cond
+            };
+            let hi = coupled.solve_viscous(alpha_deg, &hi_cond).ok()?;
+            let anchor = run_re(
+                re_hi,
+                alpha_deg,
+                Start::Hybrid([&hi.upper_bl, &hi.lower_bl]),
+            )?;
+            re_continuation(&run_re, anchor.state, re_hi, re, alpha_deg)
         });
     let Some(sol) = sol else {
         // Fall back to the displacement-body result (with its own convergence flag)
@@ -178,6 +200,43 @@ fn point(
         result(coupled, alpha_deg, cond, re, mach, &sol, cl_inviscid),
         Some(state),
     ))
+}
+
+/// Reynolds-number continuation (only below `RE_CONT_MIN`; above, it did not help and costs
+/// time): the anchor is computed at `RE_CONT_FACTOR` times the target (at least
+/// `RE_CONT_MIN`), then the Reynolds number is lowered in steps of
+/// `RE_CONT_STEP` (geometric); a failing step is halved (in the logarithm) down to
+/// `RE_CONT_STEP_MIN`.
+const RE_CONT_FACTOR: f64 = 4.0;
+const RE_CONT_MIN: f64 = 1e6;
+const RE_CONT_STEP: f64 = 0.7;
+const RE_CONT_STEP_MIN: f64 = 0.95;
+
+fn re_continuation(
+    run_re: &impl Fn(f64, f64, Start) -> Option<NewtonSolution>,
+    mut state: NewtonState,
+    mut re: f64,
+    re_target: f64,
+    alpha: f64,
+) -> Option<NewtonSolution> {
+    let mut step = RE_CONT_STEP;
+    loop {
+        let next = (re * step).max(re_target);
+        match run_re(next, alpha, Start::Previous(&state)) {
+            Some(sol) if next <= re_target => return Some(sol),
+            Some(sol) => {
+                state = sol.state;
+                re = next;
+                step = (step * step).max(RE_CONT_STEP);
+            }
+            None => {
+                step = step.sqrt();
+                if step > RE_CONT_STEP_MIN {
+                    return None;
+                }
+            }
+        }
+    }
 }
 
 /// Newton solution at `alpha` starting from the converged `state`; if the step in incidence
