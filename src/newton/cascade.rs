@@ -8,7 +8,7 @@ use super::result::result;
 use super::*;
 use crate::boundary_layer::{AeroPointResult, OperatingConditions, PolarType, SolverMode};
 use crate::error::Result;
-use std::cell::OnceCell;
+use std::cell::{Cell, OnceCell};
 
 /// Continuation for points not converging directly: the largest shape factor of the
 /// transition shear stress starts at `H_TR_HOMOTOPY_START` (or its actual value, if
@@ -17,6 +17,13 @@ use std::cell::OnceCell;
 /// `HOMOTOPY_STEPS` of the homotopy parameter.
 const H_TR_HOMOTOPY_START: f64 = 6.0;
 const HOMOTOPY_STEPS: [f64; 2] = [0.5, 1.0];
+
+/// Factor on the transition shear stress (relative to the actual one) of the last stage of
+/// the cascade. Short leading-edge bubbles of very high shape factor (NLF(1)-0215F at
+/// Re 8e6, alpha <= -3.5 deg: H up to 8 within a few panels) leave no solution: the Newton
+/// step wants a shape factor below its lower limit behind reattachment, as the shear stress
+/// of the correlation is too strong there (XFOIL: H = 3.5 at the first turbulent node).
+const CTAU_TR_WEAK: f64 = 0.5;
 
 /// Smallest incidence step [deg] of the continuation between operating points.
 const CONT_STEP_MIN: f64 = 0.25;
@@ -102,6 +109,7 @@ fn point(
         .get()
         .map_or((cond.reynolds, cond.mach), |s| (s.reynolds_eff, s.mach_eff));
     let target = Params::new(re, cond.n_crit);
+    let ctau_scale = Cell::new(1.0);
     // Homotopy parameter t in [0, 1]: shear stress at transition and amplification in
     // separated flow between their homotopy start and their actual values
     let attempt_re = |re: f64, alpha: f64, s: Start, t: f64, freeze: bool| {
@@ -109,7 +117,7 @@ fn point(
         let p = Params {
             h_tr_max: h0 + t * (target.h_tr_max - h0),
             af_sep: t * target.af_sep,
-            ctau_tr_factor: 1.0 + t * (target.ctau_tr_factor - 1.0),
+            ctau_tr_factor: 1.0 + t * (ctau_scale.get() * target.ctau_tr_factor - 1.0),
             ..Params::new(re, cond.n_crit)
         };
         let sol = solve(
@@ -142,28 +150,30 @@ fn point(
         })
     };
     let run = |alpha: f64, s: Start| run_re(re, alpha, s);
-    let sol = prev
-        .and_then(|state| continuation(&run, state, alpha_deg))
-        .or_else(|| {
-            let start = match hybrid.get() {
-                Some(s) => s,
-                None => {
-                    let s = coupled.solve_viscous(alpha_deg, &start_cond).ok()?;
-                    hybrid.get_or_init(|| s)
+    let local = || {
+        prev.and_then(|state| continuation(&run, state, alpha_deg))
+            .or_else(|| {
+                let start = match hybrid.get() {
+                    Some(s) => s,
+                    None => {
+                        let s = coupled.solve_viscous(alpha_deg, &start_cond).ok()?;
+                        hybrid.get_or_init(|| s)
+                    }
+                };
+                run(alpha_deg, Start::Hybrid([&start.upper_bl, &start.lower_bl]))
+            })
+            .or_else(|| {
+                // Continuation from zero incidence, where the boundary layers are mildest
+                // (not within sweeps: their chain has come from there already)
+                if alpha_deg.abs() < CONT_STEP_MIN || prev.is_some() {
+                    return None;
                 }
-            };
-            run(alpha_deg, Start::Hybrid([&start.upper_bl, &start.lower_bl]))
-        })
-        .or_else(|| {
-            // Continuation from zero incidence, where the boundary layers are mildest (not
-            // within sweeps: their chain has come from there already)
-            if alpha_deg.abs() < CONT_STEP_MIN || prev.is_some() {
-                return None;
-            }
-            let zero = coupled.solve_viscous(0.0, &start_cond).ok()?;
-            let anchor = run(0.0, Start::Hybrid([&zero.upper_bl, &zero.lower_bl]))?;
-            continuation(&run, &anchor.state, alpha_deg)
-        })
+                let zero = coupled.solve_viscous(0.0, &start_cond).ok()?;
+                let anchor = run(0.0, Start::Hybrid([&zero.upper_bl, &zero.lower_bl]))?;
+                continuation(&run, &anchor.state, alpha_deg)
+            })
+    };
+    let sol = local()
         .or_else(|| {
             // Continuation in the Reynolds number from a larger one, where long laminar
             // separation bubbles are absent (low Reynolds numbers)
@@ -182,6 +192,11 @@ fn point(
                 Start::Hybrid([&hi.upper_bl, &hi.lower_bl]),
             )?;
             re_continuation(&run_re, anchor.state, re_hi, re, alpha_deg)
+        })
+        .or_else(|| {
+            // Last resort: a weaker shear stress at transition
+            ctau_scale.set(CTAU_TR_WEAK);
+            local()
         });
     let Some(sol) = sol else {
         // Fall back to the displacement-body result (with its own convergence flag)

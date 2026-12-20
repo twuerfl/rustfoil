@@ -248,6 +248,20 @@ Hinterkantenwerte (Massenerhaltung).
     verändert. Die Klappenblase (NACA 0009, 15°, α = −4°, Cd 10 % über XFOIL) ändert sich
     dadurch nicht; dort ist C_τ beim Wiederanlegen etwa so groß wie aus XFOIL rückgerechnet,
     die Ursache liegt woanders (laminares H in der Blase höher, Umschlag später).
+  - NLF(1)-0215F bei Re 8·10⁶, α ≤ −3,5°: kurze Vorderkantenblase der Unterseite (H bis 8).
+    Die Umschlag-Schubspannung ist dort so stark, dass der Newton-Schritt hinter dem
+    Wiederanlegen H unter die Untergrenze 1,05 drücken will (XFOIL: H = 3,5 am ersten
+    turbulenten Knoten); unter der Klemme gibt es keine Lösung. Ein kleinerer globaler
+    C_τ-Faktor löst das, verschlechtert aber die Klappenblasen (Blasen-Testsatz 3,7 → 6,4 %):
+    das Wiederanlegen im Umschlagintervall hängt vom Verhältnis Intervalllänge zu θ ab
+    (NLF-Blase ≈ 230 θ, Klappenknick ≈ 35 θ), eine einzige Konstante passt nicht. Notbehelf:
+    letzte Stufe der Kaskade mit halbem C_τ-Faktor (nur wenn alles andere scheitert). Damit
+    α = −4°: Cl 0,211 / Cd 0,00643 (XFOIL 0,203 / 0,00620), kein Rückfall mehr in der
+    NLF-Polare. Diagnose und Patch: Subagent im Worktree, geprüft und übernommen.
+  - Geprüft und verworfen: Aufteilung des Umschlagintervalls in einen laminaren und einen
+    turbulenten Teil am interpolierten Umschlagpunkt (Ergebnisse praktisch unverändert);
+    krümmungsabhängige Knotenverdichtung am Klappenknick wie XFOILs PANE (Blasen-Testsatz
+    Cd 3,7 → 5,0 %, Klappe 15° bei −4° unverändert).
   - E387-Messung aus dem Langley LTPT (NASA TM-4062, von Hand übertragen): ΔCl 0,043,
     ΔCd 8 % (XFOIL 0,041 / 12 %).
 

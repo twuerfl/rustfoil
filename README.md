@@ -191,7 +191,7 @@ Klappen (0,25c-Klappe, Re = 10⁶, NACA 0009/0012/2412/4412/23012, δ = −10…
 Modus `newton`:
 
 - Polaren werden von Punkt zu Punkt fortgesetzt, je Richtung sequentiell (nur zwei Threads). Rechenzeit mit 160 Panels, 1°-Schritte: NACA 4412 −8…16° etwa 1 s, NLF(1)-0215F bei Re = 8·10⁶ −4…8° etwa 3 s. Nicht konvergierende Punkte kosten am meisten (die ganze Rückfallkaskade).
-- Nicht konvergierte Punkte liefern das `hybrid`-Ergebnis; Polaren können dort springen. Bekannt: NLF(1)-0215F bei Re = 8·10⁶ und α = −4° (Vorderkantenblase der Unterseite), NACA 0012 bei Re = 6·10⁶ mit Umschlag bei 5 % oberhalb α ≈ 12°, FX 63-137 bei Re = 10⁵ (einzelne Punkte). `RUSTFOIL_NEWTON_FALLBACK=1` meldet solche Punkte auf stderr.
+- Nicht konvergierte Punkte liefern das `hybrid`-Ergebnis; Polaren können dort springen. Bekannt: NACA 0012 bei Re = 6·10⁶ mit Umschlag bei 5 % oberhalb α ≈ 12°, FX 63-137 bei Re = 10⁵ (einzelne Punkte). `RUSTFOIL_NEWTON_FALLBACK=1` meldet solche Punkte auf stderr.
 - Unter Re = 10⁶ konvergiert ein Punkt mit langen laminaren Ablöseblasen oft nur über die Fortsetzung in der Reynoldszahl (Start bei 4·Re, mindestens 10⁶); solche Punkte kosten ein Mehrfaches an Rechenzeit.
 - Bei 10…16° liegt CL 0,03–0,06 unter XFOIL (Ablösung zu stark).
 - Wo die Anfachung über eine lange Strecke knapp unter Ncrit bleibt (z. B. GU25-5(11)8 bei Re = 2,5·10⁶, Unterseite), springt der Umschlagort schon bei kleinen Änderungen um 0,1–0,2 c; XFOIL zeigt dort dasselbe Verhalten, landet aber nicht immer am selben Ort.
