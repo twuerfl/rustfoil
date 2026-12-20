@@ -34,6 +34,17 @@ use faer::linalg::solvers::{PartialPivLu, Solve};
 /// Maximum number of Newton iterations.
 const MAX_NEWTON: usize = 60;
 
+/// Steps of the continuation in the largest shape factor of the transition correlation
+/// (up to `bl_equations::H_TR_MAX`) for points not converging directly.
+const H_TR_HOMOTOPY: [f64; 2] = [6.0, 8.0];
+
+/// Fraction of an interval by which the transition must lie inside the interval upstream
+/// of the current one to move there.
+const FT_HYSTERESIS: f64 = 0.02;
+
+/// Largest number of iterations with the transition nodes held.
+const FREEZE_MAX: usize = 30;
+
 /// Convergence limit of the largest relative Newton update of `theta` and `m`.
 const NEWTON_TOL: f64 = 2e-6;
 
@@ -111,6 +122,7 @@ pub(crate) struct NewtonState {
 }
 
 /// Starting solution of the Newton iteration.
+#[derive(Clone, Copy)]
 pub(crate) enum Start<'b> {
     /// Displacement-body boundary layer (upper, lower surface).
     Hybrid([&'b SurfaceBoundaryLayer; 2]),
@@ -451,6 +463,7 @@ impl<'a> System<'a> {
         for (side, (idx, xi)) in self.sides().into_iter().enumerate() {
             let mut turb = false;
             let k0 = self.first_interval(&xi);
+
             for &i in &idx[..k0] {
                 self.regime[i] = Regime::Laminar;
             }
@@ -482,13 +495,16 @@ impl<'a> System<'a> {
                     Some(b)
                 };
                 let ft = lam.map_or(0.0, |lam| ble::transition_fraction(&a, &lam, sp, &p));
-                if ft < 1.0 || xi[k] >= self.s_forced[side] {
+                // Hysteresis: a transition right at a node would otherwise alternate between
+                // the two intervals, every change re-initializing the node
+                let ft_max = if was_turb { 1.0 } else { 1.0 - FT_HYSTERESIS };
+                if ft < ft_max || xi[k] >= self.s_forced[side] {
                     turb = true;
                     self.regime[ib] = Regime::Transition;
                     if !was_turb {
                         self.x[3 * ib] = turbulent::ctau_at_transition(
                             b.theta,
-                            b.h().clamp(1.4, ble::H_TR_MAX),
+                            b.h().clamp(1.4, p.h_tr_max),
                             p.re,
                             b.ue,
                         );
@@ -615,7 +631,7 @@ impl<'a> System<'a> {
         } else {
             turbulent::ctau_at_transition(
                 nd.theta,
-                nd.h().clamp(1.4, ble::H_TR_MAX),
+                nd.h().clamp(1.4, self.p.h_tr_max),
                 self.p.re,
                 nd.ue,
             )
@@ -1042,20 +1058,32 @@ impl<'a> System<'a> {
 pub(crate) fn solve(
     solver: &PanelSolver,
     alpha_deg: f64,
-    re: f64,
-    n_crit: f64,
+    p: Params,
     xtr: [f64; 2],
     start: Start,
+    freeze: bool,
 ) -> NewtonSolution {
     let n = solver.n_nodes;
-    let mut sys = System::start(solver, alpha_deg, Params { re, n_crit }, xtr, start);
+    let mut sys = System::start(solver, alpha_deg, p, xtr, start);
     let nw = sys.nw;
 
     let mut converged = false;
     let mut iterations = 0;
-    for it in 1..=MAX_NEWTON {
+    // With `freeze`, the transition is first held at the starting nodes until the boundary
+    // layers have settled, then released (transition moves during the first iterations can
+    // tip the turbulent part onto a spurious low-H solution)
+    let mut frozen = freeze;
+    let max_it = if frozen {
+        MAX_NEWTON + FREEZE_MAX
+    } else {
+        MAX_NEWTON
+    };
+    for it in 1..=max_it {
         iterations = it;
         let (res, jac) = sys.assemble();
+        if frozen && it > FREEZE_MAX {
+            frozen = false;
+        }
         let dim = res.len();
         let mut rhs = Mat::<f64>::zeros(dim, 1);
         for i in 0..dim {
@@ -1077,7 +1105,29 @@ pub(crate) fn solve(
                 "it {it}: |R| max {rmax:.3e} at row {imax}, rlx {rlx:.3}, dmax {nrm:.3e}, stag {}",
                 sys.stag_index
             );
-            eprintln!("    transition station {:?}", sys.transition_stations());
+            let fts: Vec<String> = sys
+                .sides()
+                .iter()
+                .enumerate()
+                .filter_map(|(side, (idx, xi))| {
+                    let k = idx
+                        .iter()
+                        .position(|&i| sys.regime[i] == Regime::Transition)?;
+                    let (a, b) = (
+                        sys.node(NodeRef::Contour(idx[k - 1])),
+                        sys.node(NodeRef::Contour(idx[k])),
+                    );
+                    let sp = sys.span(side, xi[k - 1], xi[k]);
+                    Some(format!(
+                        "{:.4}",
+                        ble::transition_fraction(&a, &b, sp, &sys.p)
+                    ))
+                })
+                .collect();
+            eprintln!(
+                "    transition station {:?} ft {fts:?}",
+                sys.transition_stations()
+            );
             let dbg_nodes: Vec<usize> = std::env::var("RUSTFOIL_NEWTON_NODES")
                 .ok()
                 .and_then(|v| {
@@ -1113,7 +1163,11 @@ pub(crate) fn solve(
                 sys.reset_first_nodes();
                 sys.update_velocity();
             }
-            sys.update_regimes();
+            if frozen {
+                sys.mark_transition_nodes();
+            } else {
+                sys.update_regimes();
+            }
             if sys.states_valid() || rlx < RLX_MIN {
                 break;
             }
@@ -1129,9 +1183,19 @@ pub(crate) fn solve(
             sys.update_velocity();
         }
         if nrm < NEWTON_TOL && rlx > 0.99 {
+            if frozen {
+                frozen = false;
+                sys.update_regimes();
+                continue;
+            }
             converged = true;
             break;
         }
+    }
+    if std::env::var("RUSTFOIL_NEWTON_TRACE").is_ok() {
+        eprintln!(
+            "solve alpha {alpha_deg:.4} freeze {freeze}: converged {converged}, {iterations} it"
+        );
     }
 
     let sides = sys.sides();
@@ -1243,23 +1307,44 @@ fn point(
     };
     let start = coupled.solve_viscous(alpha_deg, &start_cond)?;
     let (re, mach) = (start.reynolds_eff, start.mach_eff);
-    let run = |alpha: f64, s: Start| {
+    let attempt = |alpha: f64, s: Start, h_tr_max: f64, freeze: bool| {
+        let p = Params {
+            h_tr_max,
+            ..Params::new(re, cond.n_crit)
+        };
         let sol = solve(
             coupled,
             alpha,
-            re,
-            cond.n_crit,
+            p,
             [cond.xtr_upper, cond.xtr_lower],
             s,
+            freeze,
         );
         sol.converged.then_some(sol)
+    };
+    // Free transition first; if that fails, again with the transition held at first; if
+    // that fails too, with a weaker shear stress at transition in separation bubbles,
+    // continued to the actual value
+    let run = |alpha: f64, s: Start| {
+        let direct = |h: f64| {
+            [false, true]
+                .into_iter()
+                .find_map(|f| attempt(alpha, s, h, f))
+        };
+        direct(ble::H_TR_MAX).or_else(|| {
+            let mut sol = direct(H_TR_HOMOTOPY[0])?;
+            for &h in H_TR_HOMOTOPY[1..].iter().chain([ble::H_TR_MAX].iter()) {
+                sol = attempt(alpha, Start::Previous(&sol.state), h, false)?;
+            }
+            Some(sol)
+        })
     };
     let sol = prev
         .and_then(|state| continuation(&run, state, alpha_deg))
         .or_else(|| run(alpha_deg, Start::Hybrid([&start.upper_bl, &start.lower_bl])))
         .or_else(|| {
             // Continuation from zero incidence, where the boundary layers are mildest
-            if prev.is_some() || alpha_deg.abs() < CONT_STEP_MIN {
+            if alpha_deg.abs() < CONT_STEP_MIN {
                 return None;
             }
             let zero = coupled.solve_viscous(0.0, &start_cond).ok()?;
@@ -1433,10 +1518,7 @@ mod tests {
         let s = PanelSolver::new(af).unwrap();
         let alpha = 3.0;
         let hyb = s.solve_viscous(alpha, &hybrid_conditions()).unwrap();
-        let p = Params {
-            re: 1e6,
-            n_crit: 9.0,
-        };
+        let p = Params::new(1e6, 9.0);
         let mut sys = System::start(
             &s,
             alpha,
@@ -1484,10 +1566,10 @@ mod tests {
             let sol = solve(
                 &s,
                 alpha,
-                1e6,
-                9.0,
+                Params::new(1e6, 9.0),
                 [1.0, 1.0],
                 Start::Hybrid([&hyb.upper_bl, &hyb.lower_bl]),
+                false,
             );
             let res = s.build_solution(alpha, 0.0, sol.gamma.clone());
             let w = sol.wake.last().unwrap();

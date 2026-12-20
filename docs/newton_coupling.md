@@ -139,6 +139,27 @@ Hinterkantenwerte (Massenerhaltung).
   gegen die Untergrenze; Rückfall auf den Verdrängungskörper, Cl dort 0,1 über XFOIL);
   Rechenzeit einer Polare etwa 20-mal so hoch wie im Verdrängungskörper-Verfahren.
 
+  Nachtrag 3 (Robustheit, Newton als Standard):
+  - Umschlagbestimmung eindeutig: Der Formfaktor für die Anfachung bis zum Umschlagpunkt
+    wird nicht unter den des laminaren Knotens a interpoliert. Vorher bestätigte sich ein
+    Umschlag nahe dem turbulenten Knoten b ebenso wie einer nahe a (ft pendelte 0 ↔ 1).
+  - Hysterese: Stromauf wandert der Umschlag erst bei ft < 0,98 im vorherigen Intervall
+    (Umschlag genau auf einem Knoten pendelte sonst zwischen zwei Intervallen).
+  - Formfaktor der C_τ-Korrelation am Umschlag zwischen 2,1 und 10 begrenzt (vorher
+    1,4…6): kein C_τ ≈ 0, wenn der interpolierte Zustand fast turbulent ist; kräftigere
+    Turbulenz hinter Blasen am Klappenknick.
+  - Rückfallkaskade je Punkt: freier Umschlag → Umschlag zunächst an den Startknoten
+    festgehalten, nach Konvergenz freigegeben → Obergrenze der Korrelation 6, fortgesetzt
+    über 8 auf 10. Anlauf von α = 0 auch innerhalb von Polaren.
+  - Verworfen (geprüft, schlechter): Residuen-Schrittkontrolle, früher Abbruch stagnierender
+    Versuche, Dämpfung des Umschlags auf einen Knoten je Iteration, Sperre bei Pendeln,
+    engere Schrittbegrenzung, laminarer Formfaktor statt interpoliertem in der Korrelation.
+  Ergebnis: 73 von 73 Testpunkten konvergieren; |α| ≤ 8° dCl 0,007 / 0,010 / 0,008 /
+  0,009, dCd 2,6 / 1,5 / 1,9 / 6,8 % (23012: nur −8° mit +20 %, Vorderkanten-Blase der
+  Unterseite); Klappe 0° / 5° / 10° / 15°: dCd 1,2 / 9,5 / 2,1 / 16,8 %. Offen: laminares H
+  in Blasen steigt höher als bei XFOIL (etwa 22 statt 13); NLF(1)-0215F bei Re 8·10⁶
+  fällt bei 2–4 Punkten zurück.
+
   Im Bereich anliegender Strömung ist Newton genauer, bei hohen Anstellwinkeln schlechter
   (zu frühe Ablösung, nicht konvergierte Punkte), deshalb bleibt der bisherige Löser
   Standard. Offen: hohe Anstellwinkel; nicht konvergierte Punkte bei negativen Winkeln

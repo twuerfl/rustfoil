@@ -56,6 +56,18 @@ impl Node {
 pub(crate) struct Params {
     pub re: f64,
     pub n_crit: f64,
+    /// Largest shape factor used for the shear stress at transition.
+    pub h_tr_max: f64,
+}
+
+impl Params {
+    pub(crate) fn new(re: f64, n_crit: f64) -> Self {
+        Self {
+            re,
+            n_crit,
+            h_tr_max: H_TR_MAX,
+        }
+    }
 }
 
 /// Break points of the laminar `H*(H)` and `Cf(H)` fits.
@@ -66,7 +78,10 @@ const LAM_CF_BREAK: f64 = 5.49715;
 const TRANSITION_ITERATIONS: usize = 8;
 
 /// Largest shape factor used for the shear stress at transition.
-pub(crate) const H_TR_MAX: f64 = 6.0;
+pub(crate) const H_TR_MAX: f64 = 10.0;
+
+/// Smallest shape factor used for the shear stress at transition.
+pub(crate) const H_TR_MIN: f64 = 2.1;
 
 /// Lower limit of the shape factor (far wake: H -> 1).
 const H_FLOOR: f64 = 1.0005;
@@ -247,7 +262,7 @@ pub(crate) fn residuals(a: &Node, b: &Node, sp: Span, regime: Regime, p: &Params
             let (hsa_l, fa_l, ga_l) = laminar_terms(a, p);
             let (hsb_l, fb_l, gb_l) = laminar_terms(b, p);
             // Turbulent part; node a gets the shear stress at transition
-            let ctr = turbulent::ctau_at_transition(a.theta, ha.clamp(1.4, H_TR_MAX), p.re, a.ue);
+            let ctr = turbulent::ctau_at_transition(a.theta, ha.clamp(1.4, p.h_tr_max), p.re, a.ue);
             let a_t = Node { s1: ctr, ..*a };
             let (ca, cb) = (
                 turbulent_closure(&a_t, p, false),
@@ -270,7 +285,7 @@ pub(crate) fn residuals(a: &Node, b: &Node, sp: Span, regime: Regime, p: &Params
             );
             let h_t = (m_t / (ue_t.max(1e-6) * theta_t)).max(H_FLOOR);
             let ctr_t =
-                turbulent::ctau_at_transition(theta_t, h_t.clamp(1.4, H_TR_MAX), p.re, ue_t);
+                turbulent::ctau_at_transition(theta_t, h_t.clamp(H_TR_MIN, p.h_tr_max), p.re, ue_t);
             let n_t = Node {
                 s1: ctr_t,
                 theta: theta_t,
@@ -314,12 +329,18 @@ pub(crate) fn transition_fraction(a: &Node, b: &Node, sp: Span, p: &Params) -> f
     // the end nodes (as in XFOIL): close to node `a` the rate does not depend on whether
     // node `b` is laminar or already turbulent, which keeps the transition point continuous
     // when it moves from one interval to the next
+    // The shape factor there is not taken below that of node `a`: interpolated towards a
+    // turbulent node `b`, it would hardly amplify disturbances, and a transition near `b`
+    // would confirm itself as well as one near `a` (two solutions, iterations alternate)
     let dn = |ft: f64| {
+        let theta = a.theta + ft * (b.theta - a.theta);
+        let ue = a.ue + ft * (b.ue - a.ue);
+        let m = (a.m + ft * (b.m - a.m)).max(a.h() * ue * theta);
         let t = Node {
             s1: a.s1,
-            theta: a.theta + ft * (b.theta - a.theta),
-            m: a.m + ft * (b.m - a.m),
-            ue: a.ue + ft * (b.ue - a.ue),
+            theta,
+            m,
+            ue,
         };
         Span::new(sp.sa, sp.sa + ft * sp.ds()).integrate(rate_a, rate(&t))
     };
@@ -445,7 +466,7 @@ pub(crate) fn similarity_residuals(b: &Node, k: f64, p: &Params) -> [f64; 3] {
 }
 
 fn solve_similarity(k: f64, ue: f64, re: f64) -> Node {
-    let p = Params { re, n_crit: 9.0 };
+    let p = Params::new(re, 9.0);
     let theta = (0.075 / (re * k)).sqrt();
     // Newton on (ln theta, H)
     let (mut lt, mut h) = (theta.ln(), H_STAGNATION);
@@ -664,7 +685,7 @@ pub(crate) fn march_direct(
                 continue;
             }
             let ctr =
-                turbulent::ctau_at_transition(lam.theta, lam.h().clamp(1.4, H_TR_MAX), p.re, ue);
+                turbulent::ctau_at_transition(lam.theta, lam.h().clamp(1.4, p.h_tr_max), p.re, ue);
             (Regime::Transition, Node { s1: ctr, ..lam })
         };
         let b = solve_interval_any(&a, guess, sp, regime, p).unwrap_or(guess);
@@ -687,10 +708,7 @@ mod tests {
 
     #[test]
     fn blasius_flat_plate() {
-        let p = Params {
-            re: 1e6,
-            n_crit: 1e9,
-        };
+        let p = Params::new(1e6, 1e9);
         let (nodes, _) = march_direct(&flat_plate(120, 1.0), &p, f64::INFINITY);
         let end = nodes.last().unwrap();
         let theta_blasius = 0.664 / 1e3;
@@ -704,10 +722,7 @@ mod tests {
 
     #[test]
     fn turbulent_flat_plate_matches_explicit_march() {
-        let p = Params {
-            re: 1e6,
-            n_crit: 9.0,
-        };
+        let p = Params::new(1e6, 9.0);
         let stations = flat_plate(150, 1.0);
         // Forced transition at s = 0.05
         let (nodes, regimes) = march_direct(&stations, &p, 0.05);
@@ -739,10 +754,7 @@ mod tests {
     fn free_transition_on_flat_plate() {
         // e^9 envelope criterion: Re_x of about 3e6 for the Blasius profile (H = 2.59); the
         // XFOIL-calibrated laminar closure settles at H = 2.57 and transition at 4.2e6
-        let p = Params {
-            re: 1e7,
-            n_crit: 9.0,
-        };
+        let p = Params::new(1e7, 9.0);
         let stations = flat_plate(200, 1.0);
         let (_, regimes) = march_direct(&stations, &p, f64::INFINITY);
         let k_tr = regimes
@@ -766,10 +778,7 @@ mod tests {
         use crate::panel::PanelSolver;
         let s = PanelSolver::new(builtin_airfoil("0012", 160).unwrap()).unwrap();
         let inv = s.solve_alpha(0.0, 0.0);
-        let p = Params {
-            re: 1e6,
-            n_crit: 9.0,
-        };
+        let p = Params::new(1e6, 9.0);
         let upper: Vec<usize> = (0..=inv.stag_index)
             .rev()
             .filter(|&i| inv.stag_s - s.airfoil.s[i] > 1e-6)
@@ -797,10 +806,7 @@ mod tests {
 
     #[test]
     fn jacobian_matches_residual_change() {
-        let p = Params {
-            re: 1e6,
-            n_crit: 9.0,
-        };
+        let p = Params::new(1e6, 9.0);
         let a = Node {
             s1: 0.01,
             theta: 0.002,
