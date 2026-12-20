@@ -160,6 +160,45 @@ Hinterkantenwerte (Massenerhaltung).
   in Blasen steigt höher als bei XFOIL (etwa 22 statt 13); NLF(1)-0215F bei Re 8·10⁶
   fällt bei 2–4 Punkten zurück.
 
+  Nachtrag 4 (Ursachenanalyse an XFOIL-Dumps, Blasen, NLF, Rechenzeit):
+  - Diagnose: Mit XFOILs Massendefekt (DUMP) liefern die Interaktionsmatrizen XFOILs
+    Randgeschwindigkeit auf 3–4 Stellen; die laminaren Gleichungen haben mit XFOILs
+    Zuständen kleine Residuen, H* und Cf stimmen exakt. Aus XFOILs Zuständen und der
+    Energiegleichung folgt die Schubspannung C_τ (`tools/implied_ctau.py`); mit ihr als
+    Startwert reproduziert ein Marsch mit XFOILs ue dessen turbulente Grenzschicht
+    (H 1,48 statt 1,46, θ < 1 %; ignorierter Test `laminar_march_on_xfoil_dump`).
+  - Ursache der zu hohen Widerstände hinter Blasen und Umschlägen: zu viel C_τ beim
+    Wiederanlegen. Die turbulente Grenzschicht fällt dann auf einen Zustand mit zu kleinem
+    H (≈ 1,26 statt 1,46) und zu hohem Cf, der sich über die halbe Profiltiefe hält (H*(H)
+    ist dort sehr flach). Zwei Beiträge:
+    - Die zentrale Mittelung der Lag-Quelle über ein Intervall, in dem H stark fällt, treibt
+      C_τ zum Gleichgewicht des stromaufwärtigen Knotens (hohes H). Jetzt wird die Quelle
+      bei großer Änderung von ln H stromab gewichtet (`lag_upwind`, Skala 0,3).
+    - Die Umschlag-Korrelation (Drela-Giles) gibt in Blasen etwa doppelt so viel C_τ wie
+      aus XFOIL rückgerechnet: Faktor 0,5 (`CTAU_TR_FACTOR`).
+  - Umschlag in Blasen zu spät (Klappenknick 0,837 statt 0,831): zusätzliche Anfachung bei
+    abgelöster laminarer Strömung `0,1 exp(−15/(H−1))` im Faktor (m+1)/2 l(H), kalibriert
+    an XFOIL-Umschlagorten (`tools/xtr_scan.py`, `tools/amplification_check.py`).
+  - Robustheit: Hysterese der Stauzone (der Wechsel auf zwei Ähnlichkeitsknoten pendelte an
+    der Schwelle), Dämpfung von 2er-Zyklen, Schritthalbierung (höchstens 2) bei Wechsel des
+    Umschlagintervalls, Umschlag-Hysterese 0,05 in beide Richtungen, C_τ-Abnahme je
+    Schritt knotenweise auf Faktor 0,5 begrenzt statt den ganzen Schritt zu verkürzen,
+    Anfachung laminarer Knoten nicht negativ. Wichtigster Fehler: Für Regimeentscheidungen
+    (laminarer Knoten b) wird der Zustand am Umschlagpunkt jetzt ohne die H-Untergrenze
+    interpoliert; nur so stimmt das Umschlagintegral bei ft = 1 mit der laminaren
+    Intervallgleichung überein. Vorher pendelte der Umschlag zwischen zwei Intervallen,
+    weil beide Entscheidungen einander widersprachen (NACA 4412 bei 0°, NLF).
+  - Homotopie zusätzlich in Anfachung und C_τ-Faktor; Homotopieschritte notfalls mit
+    festgehaltenem Umschlag.
+  Ergebnis: 73 von 73 Testpunkten konvergieren; |α| ≤ 8° dCl 0,005 / 0,007 / 0,007 / 0,007,
+  dCd 0,9 / 2,2 / 2,2 / 1,2 %; α ≥ 10° dCl 0,035 / 0,054 / 0,047 / 0,006. Klappe 0° / 5° /
+  10° / 15°: dCd 0,8 / 2,1 / 1,7 / 15,9 % (15°: α = 8° mehrdeutig, XFOIL selbst je nach
+  Vorgeschichte Cd 0,024 oder 0,031; ohne diesen Punkt ≈ 5 %). Blasen-Testsatz (26 Fälle):
+  RMS Cd 3,6 % (vorher 9,9 %). NLF(1)-0215F bei Re 8·10⁶, α = −4…8°: ein Rückfall (−4°),
+  sonst Cl 2–3 % über, Cd 2–5 % über XFOIL; 160/240 Panels innerhalb 3 %.
+  Rechenzeit (Newton-Iterationen je Polare, Schritt 1°): NACA 4412 −8…16° 2900 → 710,
+  NLF −4…8° 15 300 → 3250.
+
   Im Bereich anliegender Strömung ist Newton genauer, bei hohen Anstellwinkeln schlechter
   (zu frühe Ablösung, nicht konvergierte Punkte), deshalb bleibt der bisherige Löser
   Standard. Offen: hohe Anstellwinkel; nicht konvergierte Punkte bei negativen Winkeln

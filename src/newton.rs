@@ -34,13 +34,29 @@ use faer::linalg::solvers::{PartialPivLu, Solve};
 /// Maximum number of Newton iterations.
 const MAX_NEWTON: usize = 60;
 
-/// Steps of the continuation in the largest shape factor of the transition correlation
-/// (up to `bl_equations::H_TR_MAX`) for points not converging directly.
-const H_TR_HOMOTOPY: [f64; 2] = [6.0, 8.0];
+/// Continuation for points not converging directly: the largest shape factor of the
+/// transition shear stress starts at `H_TR_HOMOTOPY_START` (or its actual value, if
+/// smaller), the additional amplification in separated flow at zero and the factor on the
+/// transition shear stress at one; all are then moved to their actual values in the steps
+/// `HOMOTOPY_STEPS` of the homotopy parameter.
+const H_TR_HOMOTOPY_START: f64 = 6.0;
+const HOMOTOPY_STEPS: [f64; 2] = [0.5, 1.0];
 
-/// Fraction of an interval by which the transition must lie inside the interval upstream
-/// of the current one to move there.
-const FT_HYSTERESIS: f64 = 0.02;
+/// Detection of period-2 cycles (relative change of the largest residual over two
+/// iterations) and the step factor applied then.
+const CYCLE_TOL: f64 = 1e-3;
+const CYCLE_DAMPING: f64 = 0.5;
+
+/// Largest number of step halvings for a step moving a transition point to another interval.
+const TR_HALVINGS: usize = 2;
+
+/// Smallest factor by which `C_tau` may decrease in one step.
+const CTAU_CLIP: f64 = 0.1;
+
+/// Hysteresis of the transition interval: a transition moves upstream only if it lies
+/// inside the upstream interval by this fraction, downstream only if the amplification at
+/// the end node falls short of n_crit by this share of the interval's amplification.
+const FT_HYSTERESIS: f64 = 0.05;
 
 /// Largest number of iterations with the transition nodes held.
 const FREEZE_MAX: usize = 30;
@@ -62,6 +78,7 @@ const DN_MAX_DOWN: f64 = 5.0;
 /// Nodes closer to the stagnation point than this fraction of the stagnation panel only
 /// follow the similarity solution (see `System::first_interval`).
 const STAG_ZONE: f64 = 0.2;
+const STAG_ZONE_HYSTERESIS: f64 = 0.05;
 
 /// Residual of the lag equation (in ln C_tau) of a transition node above which its C_tau
 /// is reset to satisfy the equation.
@@ -141,6 +158,10 @@ struct System<'a> {
     s_forced: [f64; 2],
     stag_index: usize,
     stag_s: f64,
+    /// Whether the first node of each surface lies in the stagnation zone (see
+    /// `first_interval`), and the stagnation panel this was determined for.
+    stag_zone: [bool; 2],
+    stag_zone_index: usize,
     /// Regime of the interval ending at each contour node (first nodes: laminar).
     regime: Vec<Regime>,
     x: Vec<f64>,
@@ -170,6 +191,8 @@ impl<'a> System<'a> {
             s_forced: [f64::INFINITY; 2],
             stag_index: inv.stag_index.clamp(1, n - 3),
             stag_s: inv.stag_s,
+            stag_zone: [false; 2],
+            stag_zone_index: usize::MAX,
             regime: vec![Regime::Laminar; n],
             x: vec![0.0; 3 * n + 2 + 3 * (nw - 1)],
             gamma: inter.gamma_inv.clone(),
@@ -215,8 +238,8 @@ impl<'a> System<'a> {
 
     /// Regime of the first turbulent node of each surface: transition interval.
     fn mark_transition_nodes(&mut self) {
-        for (idx, xi) in self.sides() {
-            let k0 = self.first_interval(&xi);
+        for (side, (idx, _)) in self.sides().into_iter().enumerate() {
+            let k0 = self.first_interval(side);
             for &i in &idx[..k0] {
                 self.regime[i] = Regime::Laminar;
             }
@@ -388,6 +411,19 @@ impl<'a> System<'a> {
         let i = self.stag_index;
         let frac = self.stagnation_fraction().0;
         self.stag_s = s[i] + frac * (s[i + 1] - s[i]);
+        // Distances of the first nodes in panel lengths; switching the first interval is
+        // not smooth, a hysteresis band keeps Newton from cycling across the threshold
+        let fresh = self.stag_zone_index != i;
+        for (zone, d) in self.stag_zone.iter_mut().zip([frac, 1.0 - frac]) {
+            *zone = if fresh {
+                d < STAG_ZONE
+            } else if *zone {
+                d < STAG_ZONE + STAG_ZONE_HYSTERESIS
+            } else {
+                d < STAG_ZONE - STAG_ZONE_HYSTERESIS
+            };
+        }
+        self.stag_zone_index = i;
     }
 
     /// Position of the stagnation point within its panel, `|g0| / (|g0| + |g1|)` (linear
@@ -433,9 +469,9 @@ impl<'a> System<'a> {
     /// Re-initialise the first node of each surface (after a stagnation-point shift).
     fn reset_first_nodes(&mut self) {
         let k = self.stagnation_gradient();
-        for (idx, xi) in self.sides() {
+        for (side, (idx, xi)) in self.sides().into_iter().enumerate() {
             let mut nodes = vec![(idx[0], k)];
-            if self.first_interval(&xi) == 2 {
+            if self.first_interval(side) == 2 {
                 let ue = self.node(NodeRef::Contour(idx[1])).ue;
                 nodes.push((idx[1], (ue / xi[1]).max(1e-6)));
             }
@@ -462,7 +498,7 @@ impl<'a> System<'a> {
         let mut changed = false;
         for (side, (idx, xi)) in self.sides().into_iter().enumerate() {
             let mut turb = false;
-            let k0 = self.first_interval(&xi);
+            let k0 = self.first_interval(side);
 
             for &i in &idx[..k0] {
                 self.regime[i] = Regime::Laminar;
@@ -494,20 +530,23 @@ impl<'a> System<'a> {
                 } else {
                     Some(b)
                 };
-                let ft = lam.map_or(0.0, |lam| ble::transition_fraction(&a, &lam, sp, &p));
+                let ft = lam.map_or(0.0, |lam| ble::transition_fraction(&a, &lam, sp, &p, false));
                 // Hysteresis: a transition right at a node would otherwise alternate between
-                // the two intervals, every change re-initializing the node
+                // the two intervals, every change re-initializing the node. Upstream moves
+                // need the transition point inside the interval by FT_HYSTERESIS, downstream
+                // moves an amplification at the end node short of n_crit by the same share
+                // of the interval's amplification
                 let ft_max = if was_turb { 1.0 } else { 1.0 - FT_HYSTERESIS };
-                if ft < ft_max || xi[k] >= self.s_forced[side] {
+                let keep = was_turb
+                    && lam.is_some_and(|lam| {
+                        lam.s1 >= p.n_crit - FT_HYSTERESIS * (lam.s1 - a.s1).max(0.0)
+                    });
+                if ft < ft_max || keep || xi[k] >= self.s_forced[side] {
                     turb = true;
                     self.regime[ib] = Regime::Transition;
                     if !was_turb {
-                        self.x[3 * ib] = turbulent::ctau_at_transition(
-                            b.theta,
-                            b.h().clamp(1.4, p.h_tr_max),
-                            p.re,
-                            b.ue,
-                        );
+                        self.x[3 * ib] =
+                            ble::transition_ctau(b.theta, b.h().clamp(1.4, p.h_tr_max), b.ue, &p);
                     }
                     // Far from its lag equation (e.g. C_tau of a separated turbulent start
                     // state), C_tau would only shrink by the relative-change limit per step:
@@ -544,13 +583,11 @@ impl<'a> System<'a> {
         }
     }
 
-    /// First boundary-layer interval of a surface with arc lengths `xi` from the stagnation
-    /// point: 2 if the first node lies within `STAG_ZONE` panel lengths of the stagnation
-    /// point (the interval to it would be singular), else 1.
-    fn first_interval(&self, xi: &[f64]) -> usize {
-        let s = &self.solver.airfoil.s;
-        let h = s[self.stag_index + 1] - s[self.stag_index];
-        if xi[0] < STAG_ZONE * h { 2 } else { 1 }
+    /// First boundary-layer interval of surface `side`: 2 if the first node lies within
+    /// `STAG_ZONE` panel lengths of the stagnation point (the interval to it would be
+    /// singular), else 1.
+    fn first_interval(&self, side: usize) -> usize {
+        if self.stag_zone[side] { 2 } else { 1 }
     }
 
     /// Whether all boundary-layer states (except the similarity nodes) are physical: positive
@@ -594,13 +631,37 @@ impl<'a> System<'a> {
         changed
     }
 
+    /// Limit the decrease of `C_tau` in a step to the factor `CTAU_CLIP` at every turbulent
+    /// node (`old`: unknowns before the step, `regime`: regimes before the step).
+    fn clip_ctau(&mut self, old: &[f64], regime: &[Regime]) {
+        let turb = |i: usize| matches!(regime[i], Regime::Transition | Regime::Turbulent);
+        let mut cols: Vec<usize> = (0..self.n).filter(|&i| turb(i)).map(|i| 3 * i).collect();
+        cols.extend((0..self.nw).map(|k| self.base(NodeRef::Wake(k))));
+        for j in cols {
+            if old[j] > 0.0 {
+                self.x[j] = self.x[j].max(CTAU_CLIP * old[j]);
+            }
+        }
+    }
+
+    /// Amplification exponents of laminar nodes are never negative (the amplification rate
+    /// is not); steps across the steep onset of the rate can overshoot below zero.
+    fn limit_amplification(&mut self) {
+        for i in 0..self.n {
+            if !self.is_turbulent(i) && self.x[3 * i] < 0.0 {
+                self.x[3 * i] = 0.0;
+            }
+        }
+    }
+
     /// Nodes following the similarity solution (`m` proportional to the possibly vanishing
     /// `u_e`, so relative changes of `delta*` mean nothing there).
     fn similarity_nodes(&self) -> Vec<NodeRef> {
         self.sides()
             .iter()
-            .flat_map(|(idx, xi)| {
-                idx[..self.first_interval(xi)]
+            .enumerate()
+            .flat_map(|(side, (idx, _))| {
+                idx[..self.first_interval(side)]
                     .iter()
                     .map(|&i| NodeRef::Contour(i))
             })
@@ -629,12 +690,7 @@ impl<'a> System<'a> {
         if self.is_turbulent(i) {
             nd.s1
         } else {
-            turbulent::ctau_at_transition(
-                nd.theta,
-                nd.h().clamp(1.4, self.p.h_tr_max),
-                self.p.re,
-                nd.ue,
-            )
+            ble::transition_ctau(nd.theta, nd.h().clamp(1.4, self.p.h_tr_max), nd.ue, &self.p)
         }
     }
 
@@ -746,7 +802,7 @@ impl<'a> System<'a> {
             // A node very close to the stagnation point carries no interval: the surface
             // starts at the next node, again with the similarity solution (for its own
             // velocity gradient u_e / s)
-            let k0 = self.first_interval(&xi);
+            let k0 = self.first_interval(side);
             if k0 == 2 {
                 let rb = NodeRef::Contour(idx[1]);
                 let b = self.node(rb);
@@ -984,7 +1040,9 @@ impl<'a> System<'a> {
                 NodeRef::Wake(_) => true,
             };
             if turb {
-                rlx = rlx.min(limit(nd.s1, dx[b], 0.5, REL_UP));
+                // Decreases of C_tau are clipped per node after the step (`clip_ctau`): a
+                // nearly vanishing C_tau would otherwise stall the whole step
+                rlx = rlx.min(limit(nd.s1, dx[b], f64::INFINITY, REL_UP));
             } else if dx[b] > DN_MAX_UP {
                 rlx = rlx.min(DN_MAX_UP / dx[b]);
             } else if dx[b] < -DN_MAX_DOWN {
@@ -1069,6 +1127,7 @@ pub(crate) fn solve(
 
     let mut converged = false;
     let mut iterations = 0;
+    let mut r_hist: Vec<f64> = Vec::new();
     // With `freeze`, the transition is first held at the starting nodes until the boundary
     // layers have settled, then released (transition moves during the first iterations can
     // tip the turbulent part onto a spurious low-H solution)
@@ -1095,7 +1154,17 @@ pub(crate) fn solve(
         if dx.iter().any(|v| !v.is_finite()) {
             break;
         }
-        let rlx = sys.relaxation(&dx);
+        let mut rlx = sys.relaxation(&dx);
+        // Period-2 cycle (the same residual as two iterations before, typically from the
+        // non-smooth reset of the nodes next to the stagnation point): damp the step
+        let rmax = res.iter().fold(0.0_f64, |m, r| m.max(r.abs()));
+        if r_hist.len() >= 2 {
+            let r2 = r_hist[r_hist.len() - 2];
+            if (rmax - r2).abs() < CYCLE_TOL * rmax {
+                rlx *= CYCLE_DAMPING;
+            }
+        }
+        r_hist.push(rmax);
         let nrm = sys.update_norm(&dx, rlx);
         if std::env::var("RUSTFOIL_NEWTON_DEBUG").is_ok() {
             let (imax, rmax) = res.iter().enumerate().fold((0, 0.0_f64), |b, (i, r)| {
@@ -1120,7 +1189,7 @@ pub(crate) fn solve(
                     let sp = sys.span(side, xi[k - 1], xi[k]);
                     Some(format!(
                         "{:.4}",
-                        ble::transition_fraction(&a, &b, sp, &sys.p)
+                        ble::transition_fraction(&a, &b, sp, &sys.p, true)
                     ))
                 })
                 .collect();
@@ -1151,12 +1220,20 @@ pub(crate) fn solve(
             sys.regime.clone(),
             sys.stag_index,
             sys.s_forced,
+            (sys.stag_zone, sys.stag_zone_index),
         );
-        let mut rlx = rlx;
+        let tr_nodes = |sys: &System| -> Vec<usize> {
+            (0..sys.n)
+                .filter(|&i| sys.regime[i] == Regime::Transition)
+                .collect()
+        };
+        let tr_before = tr_nodes(&sys);
+        let mut tr_halvings = 0;
         loop {
             for i in 0..dim {
                 sys.x[i] += rlx * dx[i];
             }
+            sys.clip_ctau(&saved.0, &saved.1);
             sys.update_velocity();
             if sys.locate_stagnation() {
                 sys.forced_transition();
@@ -1168,13 +1245,22 @@ pub(crate) fn solve(
             } else {
                 sys.update_regimes();
             }
-            if sys.states_valid() || rlx < RLX_MIN {
+            // A step moving a transition to another interval is shortened (at most
+            // TR_HALVINGS times): the linearization does not see the regime change, and full
+            // steps tend to carry the transition back and forth between two intervals
+            let valid = sys.states_valid();
+            let tr_moved = valid && tr_halvings < TR_HALVINGS && tr_nodes(&sys) != tr_before;
+            if (valid && !tr_moved) || rlx < RLX_MIN {
                 break;
+            }
+            if tr_moved {
+                tr_halvings += 1;
             }
             sys.x.clone_from(&saved.0);
             sys.regime.clone_from(&saved.1);
             sys.stag_index = saved.2;
             sys.s_forced = saved.3;
+            (sys.stag_zone, sys.stag_zone_index) = saved.4;
             sys.update_velocity();
             sys.update_stagnation_s();
             rlx *= 0.5;
@@ -1182,6 +1268,7 @@ pub(crate) fn solve(
         if sys.limit_shape_factor() {
             sys.update_velocity();
         }
+        sys.limit_amplification();
         if nrm < NEWTON_TOL && rlx > 0.99 {
             if frozen {
                 frozen = false;
@@ -1209,7 +1296,8 @@ pub(crate) fn solve(
                 sys.node(NodeRef::Contour(idx[k - 1])),
                 sys.node(NodeRef::Contour(idx[k])),
             );
-            let ft = ble::transition_fraction(&a, &b, sys.span(side, xi[k - 1], xi[k]), &sys.p);
+            let sp = sys.span(side, xi[k - 1], xi[k]);
+            let ft = ble::transition_fraction(&a, &b, sp, &sys.p, true);
             s_tr[side] = xi[k - 1] + ft * (xi[k] - xi[k - 1]);
         }
     }
@@ -1307,10 +1395,16 @@ fn point(
     };
     let start = coupled.solve_viscous(alpha_deg, &start_cond)?;
     let (re, mach) = (start.reynolds_eff, start.mach_eff);
-    let attempt = |alpha: f64, s: Start, h_tr_max: f64, freeze: bool| {
+    let target = Params::new(re, cond.n_crit);
+    // Homotopy parameter t in [0, 1]: shear stress at transition and amplification in
+    // separated flow between their homotopy start and their actual values
+    let attempt = |alpha: f64, s: Start, t: f64, freeze: bool| {
+        let h0 = H_TR_HOMOTOPY_START.min(target.h_tr_max);
         let p = Params {
-            h_tr_max,
-            ..Params::new(re, cond.n_crit)
+            h_tr_max: h0 + t * (target.h_tr_max - h0),
+            af_sep: t * target.af_sep,
+            ctau_tr_factor: 1.0 + t * (target.ctau_tr_factor - 1.0),
+            ..target
         };
         let sol = solve(
             coupled,
@@ -1331,10 +1425,11 @@ fn point(
                 .into_iter()
                 .find_map(|f| attempt(alpha, s, h, f))
         };
-        direct(ble::H_TR_MAX).or_else(|| {
-            let mut sol = direct(H_TR_HOMOTOPY[0])?;
-            for &h in H_TR_HOMOTOPY[1..].iter().chain([ble::H_TR_MAX].iter()) {
-                sol = attempt(alpha, Start::Previous(&sol.state), h, false)?;
+        direct(1.0).or_else(|| {
+            let mut sol = direct(0.0)?;
+            for &t in HOMOTOPY_STEPS.iter() {
+                let s = Start::Previous(&sol.state);
+                sol = attempt(alpha, s, t, false).or_else(|| attempt(alpha, s, t, true))?;
             }
             Some(sol)
         })
@@ -1504,6 +1599,156 @@ mod tests {
         OperatingConditions {
             mode: SolverMode::HybridCoupled,
             ..Default::default()
+        }
+    }
+
+    /// Edge velocity from the mass defect of an XFOIL boundary-layer dump through the
+    /// interaction matrices, compared with XFOIL's edge velocity. Diagnostic, run with
+    /// `RUSTFOIL_GEOM=foil.dat RUSTFOIL_DUMP=file RUSTFOIL_ALPHA=6 cargo test --release --
+    /// --ignored interaction_on_xfoil`.
+    #[test]
+    #[ignore]
+    fn interaction_on_xfoil_dump() {
+        let geom = std::env::var("RUSTFOIL_GEOM").expect("RUSTFOIL_GEOM");
+        let dump = std::env::var("RUSTFOIL_DUMP").expect("RUSTFOIL_DUMP");
+        let alpha: f64 = std::env::var("RUSTFOIL_ALPHA").map_or(0.0, |v| v.parse().unwrap());
+        let af = crate::airfoil::Airfoil::from_dat_file(geom)
+            .unwrap()
+            .repanel_for_coupling(160)
+            .unwrap();
+        let s = PanelSolver::new(af).unwrap();
+        let hyb = s.solve_viscous(alpha, &hybrid_conditions()).unwrap();
+        let mut sys = System::start(
+            &s,
+            alpha,
+            Params::new(1e6, 9.0),
+            [1.0, 1.0],
+            Start::Hybrid([&hyb.upper_bl, &hyb.lower_bl]),
+        );
+        let rows: Vec<Vec<f64>> = std::fs::read_to_string(dump)
+            .unwrap()
+            .lines()
+            .filter(|l| !l.starts_with('#'))
+            .map(|l| {
+                l.split_whitespace()
+                    .filter_map(|t| t.parse().ok())
+                    .collect()
+            })
+            .filter(|v: &Vec<f64>| v.len() >= 8)
+            .collect();
+        // Airfoil rows (upper TE -> lower TE), then the wake (arc length restarts at the
+        // trailing edge)
+        let n_foil = (1..rows.len())
+            .find(|&i| rows[i][0] <= rows[i - 1][0] + 1e-9)
+            .unwrap_or(rows.len());
+        let (foil, wake) = rows.split_at(n_foil);
+        let interp = |pts: &[(f64, f64)], t: f64| -> f64 {
+            let k = pts.partition_point(|p| p.0 < t).clamp(1, pts.len() - 1);
+            let (a, b) = (pts[k - 1], pts[k]);
+            a.1 + (b.1 - a.1) * ((t - a.0) / (b.0 - a.0).max(1e-14)).clamp(0.0, 1.0)
+        };
+        // Contour: arc length normalized with the total length
+        let s_max = foil.last().unwrap()[0];
+        let m_foil: Vec<(f64, f64)> = foil
+            .iter()
+            .map(|r| (r[0] / s_max, r[3].abs() * r[4]))
+            .collect();
+        let ue_foil: Vec<(f64, f64)> = foil.iter().map(|r| (r[0] / s_max, r[3].abs())).collect();
+        let arc = &s.airfoil.s;
+        let arc_max = *arc.last().unwrap();
+        for i in 0..sys.n {
+            sys.x[3 * i + 2] = sys.sgn(i) * interp(&m_foil, arc[i] / arc_max);
+        }
+        // Wake: distance from the trailing edge
+        let te = (foil[0][1], foil[0][2]);
+        let m_wake: Vec<(f64, f64)> = wake
+            .iter()
+            .map(|r| ((r[1] - te.0).hypot(r[2] - te.1), r[3].abs() * r[4]))
+            .collect();
+        for k in 1..sys.nw {
+            let b = sys.base(NodeRef::Wake(k));
+            sys.x[b + 2] = interp(&m_wake, sys.inter.wake.s[k]);
+        }
+        if std::env::var("RUSTFOIL_ZERO_M").is_ok() {
+            let nm = sys.n_m();
+            for c in 0..nm {
+                let j = sys.m_col(c);
+                sys.x[j] = 0.0;
+            }
+        }
+        for k in [0, 1, 2, sys.nw / 2, sys.nw - 1] {
+            println!(
+                "wake {k}: s {:.4} m {:.3e}",
+                sys.inter.wake.s[k],
+                sys.node(NodeRef::Wake(k)).m
+            );
+        }
+        for i in [0, 1, sys.n / 4, sys.n / 2, sys.n - 2, sys.n - 1] {
+            println!("node {i}: m {:.3e}", sys.node(NodeRef::Contour(i)).m);
+        }
+        sys.update_velocity();
+        if std::env::var("RUSTFOIL_FROM_DUMP").is_ok() {
+            // Newton from the XFOIL state (theta and mass defect; amplification, shear
+            // stress and regimes of the displacement-body start)
+            let th_foil: Vec<(f64, f64)> = foil.iter().map(|r| (r[0] / s_max, r[5])).collect();
+            let th_wake: Vec<(f64, f64)> = wake
+                .iter()
+                .map(|r| ((r[1] - te.0).hypot(r[2] - te.1), r[5]))
+                .collect();
+            for i in 0..sys.n {
+                sys.x[3 * i + 1] = interp(&th_foil, arc[i] / arc_max);
+            }
+            sys.x[3 * sys.n + 1] = interp(&th_wake, 0.0);
+            for k in 1..sys.nw {
+                let b = sys.base(NodeRef::Wake(k));
+                sys.x[b + 1] = interp(&th_wake, sys.inter.wake.s[k]);
+            }
+            let state = NewtonState {
+                alpha,
+                x: sys.x.clone(),
+                regime: sys.regime.clone(),
+                stag_index: sys.stag_index,
+            };
+            let sol = solve(
+                &s,
+                alpha,
+                Params::new(1e6, 9.0),
+                [1.0, 1.0],
+                Start::Previous(&state),
+                false,
+            );
+            println!(
+                "converged {} in {} it, s_tr {:?}",
+                sol.converged, sol.iterations, sol.s_tr
+            );
+            let up: Vec<(f64, f64)> = foil.iter().map(|r| (r[0] / s_max, r[7])).collect();
+            println!("    x/c   H xfoil  H newton");
+            for i in (0..=sol.stag_index).rev() {
+                let p = s.airfoil.points[i];
+                if p.x < 0.05 {
+                    println!(
+                        "{:8.4}  {:7.3}  {:7.3}",
+                        p.x,
+                        interp(&up, arc[i] / arc_max),
+                        sol.nodes[i].h()
+                    );
+                }
+            }
+            return;
+        }
+        println!("    x/c   side  ue xfoil  ue here  ue inviscid");
+        for i in 0..sys.n {
+            let p = s.airfoil.points[i];
+            if p.x < 0.03 || i % 6 == 0 {
+                println!(
+                    "{:8.4}  {}  {:8.4}  {:8.4}  {:8.4}",
+                    p.x,
+                    if i <= sys.stag_index { "up" } else { "lo" },
+                    interp(&ue_foil, arc[i] / arc_max),
+                    sys.gamma[i].abs(),
+                    sys.inter.gamma_inv[i].abs()
+                );
+            }
         }
     }
 

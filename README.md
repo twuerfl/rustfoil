@@ -144,12 +144,14 @@ Abweichung gegenüber XFOIL (Re = 10⁶, `python3 tools/compare_xfoil.py`), Stan
 
 | Profil | RMS ΔCL (\|α\| ≤ 8°) | RMS ΔCD/CD (\|α\| ≤ 8°) | RMS ΔCm (\|α\| ≤ 8°) | RMS ΔCL bei 10…16° |
 | :--- | :---: | :---: | :---: | :---: |
-| NACA 0012 | 0,014 | 3,3 % | 0,002 | 0,037 |
-| NACA 2412 | 0,009 | 1,7 % | 0,002 | 0,058 |
-| NACA 4412 | 0,008 | 1,4 % | 0,002 | 0,052 |
-| NACA 23012 | 0,011 | 3,0 % | 0,002 | 0,009 |
+| NACA 0012 | 0,005 | 0,9 % | 0,001 | 0,035 |
+| NACA 2412 | 0,007 | 2,2 % | 0,001 | 0,054 |
+| NACA 4412 | 0,007 | 2,2 % | 0,002 | 0,047 |
+| NACA 23012 | 0,007 | 1,2 % | 0,001 | 0,006 |
 
-NACA 0009 mit 0,25c-Klappe gegen XFOIL 6.99 (α = −4…8°, `tools/compare_local_xfoil.py`), RMS ΔCL / ΔCD: 5° 0,010 / 5 %, 10° 0,010 / 5 %, 15° 0,029 / 25 % (zwei Punkte: −4° nicht konvergiert, 8° nahe Abriss).
+NACA 0009 mit 0,25c-Klappe gegen XFOIL 6.99 (α = −4…8°, `tools/compare_local_xfoil.py`), RMS ΔCL / ΔCD: 0° 0,005 / 0,8 %, 5° 0,008 / 2,1 %, 10° 0,008 / 1,7 %, 15° 0,027 / 16 % (15°: bei α = 8° ist XFOIL selbst mehrdeutig, Cd 0,024 oder 0,031 je nach Vorgeschichte; ohne diesen Punkt ≈ 5 %).
+
+Laminare Ablöseblasen (Vorderkante, Klappenknick, Hinterkante; 26 Fälle, `tools/xtr_scan.py`): RMS des Umschlagorts 0,02 c, RMS ΔCD/CD 3,6 %. NLF(1)-0215F bei Re = 8·10⁶ (α = −4…8°): CL 2–3 % und CD 2–5 % über XFOIL.
 
 Modus `hybrid`:
 
@@ -168,9 +170,10 @@ Klappen (0,25c-Klappe, Re = 10⁶, NACA 0009/0012/2412/4412/23012, δ = −10…
 
 Modus `newton`:
 
-- Rechenzeit einer Polare etwa 20-mal so hoch wie im Modus `hybrid` (Fortsetzung von Punkt zu Punkt, je Richtung sequentiell).
-- Nicht konvergierte Punkte liefern das `hybrid`-Ergebnis; Polaren können dort springen. Bekannt: NLF(1)-0215F bei Re = 8·10⁶ mit 160 Panels (alle Punkte), vereinzelt hohe Anstellwinkel und große Klappenausschläge bei negativem α. `RUSTFOIL_NEWTON_FALLBACK=1` meldet solche Punkte auf stderr.
-- Bei 10…16° liegt CL 0,04–0,1 unter XFOIL (Ablösung zu stark).
+- Rechenzeit einer Polare höher als im Modus `hybrid` (Fortsetzung von Punkt zu Punkt, je Richtung sequentiell; NACA 4412, −8…16° in 1°-Schritten: etwa 700 Newton-Iterationen).
+- Nicht konvergierte Punkte liefern das `hybrid`-Ergebnis; Polaren können dort springen. Bekannt: NLF(1)-0215F bei Re = 8·10⁶ und α = −4° (Vorderkantenblase der Unterseite). `RUSTFOIL_NEWTON_FALLBACK=1` meldet solche Punkte auf stderr.
+- Bei 10…16° liegt CL 0,03–0,06 unter XFOIL (Ablösung zu stark).
+- Wo die Anfachung über eine lange Strecke knapp unter Ncrit bleibt (z. B. GU25-5(11)8 bei Re = 2,5·10⁶, Unterseite), springt der Umschlagort schon bei kleinen Änderungen um 0,1–0,2 c; XFOIL zeigt dort dasselbe Verhalten, landet aber nicht immer am selben Ort.
 
 Modus `hybrid`:
 
@@ -187,3 +190,6 @@ Modus `hybrid`:
 | `tools/fetch_xfoil_reference.py` | Lädt XFOIL-Referenzpolaren von airfoiltools.com nach `tests/data/` (nur Standardbibliothek) |
 | `tools/compare_xfoil.py` | Vergleichstabelle und RMS-Abweichungen rustfoil ↔ XFOIL |
 | `tools/plot_example.py` | Erzeugt `docs/example.png` (Geometrie, Cp, Polaren); `uv run tools/plot_example.py` installiert matplotlib temporär |
+| `tools/xtr_scan.py` | Umschlagorte, CD und CL in Blasenfällen gegen ein lokales XFOIL-Binary |
+| `tools/implied_ctau.py` | Aus einem XFOIL-Grenzschicht-Dump rückgerechnete Schubspannung C_τ |
+| `tools/amplification_check.py` | Anfachung entlang der Zustände eines XFOIL-Dumps, Umschlagort im Vergleich |

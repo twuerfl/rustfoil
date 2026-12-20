@@ -48,9 +48,14 @@ fn sharp_trailing_edge_matches_slightly_open_one() {
             let ro = s_open.solve_viscous(alpha, &cond).unwrap();
             assert!(
                 (rc.cl - ro.cl).abs() < 0.01,
-                "NACA {digits} alpha {alpha}: Cl sharp {:.4} vs open {:.4}",
+                "NACA {digits} alpha {alpha}: Cl sharp {:.4} vs open {:.4} (transition sharp \
+                 {:.4}/{:.4}, open {:.4}/{:.4})",
                 rc.cl,
-                ro.cl
+                ro.cl,
+                rc.xtr_top,
+                rc.xtr_bot,
+                ro.xtr_top,
+                ro.xtr_bot
             );
             assert!(
                 (rc.cd / ro.cd - 1.0).abs() < 0.06,

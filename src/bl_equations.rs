@@ -58,6 +58,10 @@ pub(crate) struct Params {
     pub n_crit: f64,
     /// Largest shape factor used for the shear stress at transition.
     pub h_tr_max: f64,
+    /// Amplitude of the additional amplification in separated laminar flow.
+    pub af_sep: f64,
+    /// Factor on the shear stress at transition.
+    pub ctau_tr_factor: f64,
 }
 
 impl Params {
@@ -66,9 +70,18 @@ impl Params {
             re,
             n_crit,
             h_tr_max: H_TR_MAX,
+            af_sep: AF_SEP,
+            ctau_tr_factor: CTAU_TR_FACTOR,
         }
     }
 }
+
+/// Additional amplification in separated laminar flow, `AF_SEP exp(-AF_SEP_DECAY / (H - 1))`
+/// in the factor `(m + 1)/2 l(H)` of the envelope method. Calibrated with XFOIL 6.99
+/// (black box) transition locations in leading-edge and flap-hinge separation bubbles
+/// (`tools/xtr_scan.py`); without it transition in bubbles comes too late.
+pub(crate) const AF_SEP: f64 = 0.1;
+const AF_SEP_DECAY: f64 = 15.0;
 
 /// Break points of the laminar `H*(H)` and `Cf(H)` fits.
 const LAM_HS_BREAK: f64 = 3.97162;
@@ -79,6 +92,33 @@ const TRANSITION_ITERATIONS: usize = 8;
 
 /// Largest shape factor used for the shear stress at transition.
 pub(crate) const H_TR_MAX: f64 = 10.0;
+
+/// Factor on the shear stress at transition of the Drela-Giles correlation
+/// (`turbulent::ctau_at_transition`). Calibrated with XFOIL 6.99 (black box) behind
+/// separation bubbles (`tools/implied_ctau.py`, `tools/xtr_scan.py`): with the full value the
+/// turbulent boundary layer behind a bubble keeps too much shear stress and settles on a
+/// state with too small a shape factor and too high a friction far downstream.
+pub(crate) const CTAU_TR_FACTOR: f64 = 0.5;
+
+/// Weight of the end node in the lag-equation source of a turbulent interval: centred for
+/// smooth shape factors, upwind (towards the end node) where the shape factor changes
+/// strongly over the interval. With the centred rule the large equilibrium shear stress of
+/// the upstream node (e.g. a high shape factor right after transition) drives `C_tau` far
+/// above the downstream equilibrium, and the boundary layer overshoots to too small a
+/// shape factor.
+fn lag_upwind(ha: f64, hb: f64) -> f64 {
+    let d2 = ((hb / ha).ln() / LAG_UPWIND_SCALE).powi(2).min(50.0);
+    0.5 + 0.5 * d2 / (1.0 + d2)
+}
+
+/// Change of `ln H` over an interval at which the lag source is weighted 3/4 : 1/4 towards
+/// the end node.
+const LAG_UPWIND_SCALE: f64 = 0.3;
+
+/// Shear-stress coefficient at transition for the shape factor `h` (already limited).
+pub(crate) fn transition_ctau(theta: f64, h: f64, ue: f64, p: &Params) -> f64 {
+    p.ctau_tr_factor * turbulent::ctau_at_transition(theta, h, p.re, ue)
+}
 
 /// Smallest shape factor used for the shear stress at transition.
 pub(crate) const H_TR_MIN: f64 = 2.1;
@@ -123,7 +163,7 @@ pub(crate) fn laminar_closure(h: f64, rt: f64) -> (f64, f64, f64) {
 
 /// Envelope amplification rate `dn/ds` (Drela & Giles) with a smooth onset around the
 /// critical Reynolds number.
-pub(crate) fn amplification_rate(h: f64, theta: f64, rt: f64) -> f64 {
+pub(crate) fn amplification_rate(h: f64, theta: f64, rt: f64, af_sep: f64) -> f64 {
     let hc = h.clamp(1.05, 20.0);
     let hm = hc.min(4.0);
     let log_crit = {
@@ -138,7 +178,9 @@ pub(crate) fn amplification_rate(h: f64, theta: f64, rt: f64) -> f64 {
     let dn_drt = 0.01 * ((2.4 * hc - 3.7 + 2.5 * (1.5 * hc - 4.65).tanh()).powi(2) + 0.25).sqrt();
     // (m + 1) / 2 * l(H): growth of Re_theta per theta of the Falkner-Skan profiles
     let hmi = 1.0 / (hc - 1.0);
-    let af = -0.05 + 2.7 * hmi - 5.5 * hmi * hmi + 3.0 * hmi * hmi * hmi;
+    let af = -0.05 + 2.7 * hmi - 5.5 * hmi * hmi
+        + 3.0 * hmi * hmi * hmi
+        + af_sep * (-AF_SEP_DECAY * hmi).exp();
     (onset * dn_drt * af / theta.max(1e-9)).max(0.0)
 }
 
@@ -206,7 +248,12 @@ impl Span {
     /// `ln(sb/sa) (sa f_a + sb f_b) / 2`. Exact for the `1/s` behaviour near the stagnation
     /// point, where the plain trapezoidal rule in `s` fails on the first, long intervals.
     pub fn integrate(&self, fa: f64, fb: f64) -> f64 {
-        (self.sb / self.sa).ln() * 0.5 * (self.sa * fa + self.sb * fb)
+        self.integrate_weighted(fa, fb, 0.5)
+    }
+
+    /// As `integrate`, with weight `w` on the end node `b` (`1 - w` on `a`).
+    pub fn integrate_weighted(&self, fa: f64, fb: f64, w: f64) -> f64 {
+        (self.sb / self.sa).ln() * ((1.0 - w) * self.sa * fa + w * self.sb * fb)
     }
 }
 
@@ -222,8 +269,8 @@ pub(crate) fn residuals(a: &Node, b: &Node, sp: Span, regime: Regime, p: &Params
         Regime::Laminar => {
             let (hsa, fa, ga) = laminar_terms(a, p);
             let (hsb, fb, gb) = laminar_terms(b, p);
-            let rate_a = amplification_rate(ha, a.theta, p.re * a.ue * a.theta);
-            let rate_b = amplification_rate(hb, b.theta, p.re * b.ue * b.theta);
+            let rate_a = amplification_rate(ha, a.theta, p.re * a.ue * a.theta, p.af_sep);
+            let rate_b = amplification_rate(hb, b.theta, p.re * b.ue * b.theta, p.af_sep);
             [
                 b.s1 - a.s1 - sp.integrate(rate_a, rate_b),
                 mom_lhs - sp.integrate(fa, fb),
@@ -246,7 +293,7 @@ pub(crate) fn residuals(a: &Node, b: &Node, sp: Span, regime: Regime, p: &Params
             let ra = turbulent::lag_rate(&sta, &ca, dlnue) / sta.ctau;
             let rb = turbulent::lag_rate(&stb, &cb, dlnue) / stb.ctau;
             [
-                (stb.ctau / sta.ctau).ln() - sp.integrate(ra, rb),
+                (stb.ctau / sta.ctau).ln() - sp.integrate_weighted(ra, rb, lag_upwind(ha, hb)),
                 mom_lhs - sp.integrate(0.5 * ca.cf / a.theta, 0.5 * cb.cf / b.theta),
                 (cb.hs / ca.hs).ln()
                     - (hm - 1.0) * lnu
@@ -257,12 +304,12 @@ pub(crate) fn residuals(a: &Node, b: &Node, sp: Span, regime: Regime, p: &Params
             ]
         }
         Regime::Transition => {
-            let ft = transition_fraction(a, b, sp, p);
+            let ft = transition_fraction(a, b, sp, p, true);
             // Laminar part (closure of both end states)
             let (hsa_l, fa_l, ga_l) = laminar_terms(a, p);
             let (hsb_l, fb_l, gb_l) = laminar_terms(b, p);
             // Turbulent part; node a gets the shear stress at transition
-            let ctr = turbulent::ctau_at_transition(a.theta, ha.clamp(1.4, p.h_tr_max), p.re, a.ue);
+            let ctr = transition_ctau(a.theta, ha.clamp(1.4, p.h_tr_max), a.ue, p);
             let a_t = Node { s1: ctr, ..*a };
             let (ca, cb) = (
                 turbulent_closure(&a_t, p, false),
@@ -284,8 +331,7 @@ pub(crate) fn residuals(a: &Node, b: &Node, sp: Span, regime: Regime, p: &Params
                 a.ue + ft * (b.ue - a.ue),
             );
             let h_t = (m_t / (ue_t.max(1e-6) * theta_t)).max(H_FLOOR);
-            let ctr_t =
-                turbulent::ctau_at_transition(theta_t, h_t.clamp(H_TR_MIN, p.h_tr_max), p.re, ue_t);
+            let ctr_t = transition_ctau(theta_t, h_t.clamp(H_TR_MIN, p.h_tr_max), ue_t, p);
             let n_t = Node {
                 s1: ctr_t,
                 theta: theta_t,
@@ -298,7 +344,11 @@ pub(crate) fn residuals(a: &Node, b: &Node, sp: Span, regime: Regime, p: &Params
                 ctau: ctr_t,
             };
             let rt = turbulent::lag_rate(&st_t, &turbulent_closure(&n_t, p, false), dlnue) / ctr_t;
-            let lag = Span::new(sp.sa + ft * sp.ds(), sp.sb).integrate(rt, rb);
+            let lag = Span::new(sp.sa + ft * sp.ds(), sp.sb).integrate_weighted(
+                rt,
+                rb,
+                lag_upwind(h_t, hb),
+            );
             let f_lam = sp.integrate(fa_l, fb_l);
             let f_turb = sp.integrate(0.5 * ca.cf / a.theta, 0.5 * cb.cf / b.theta);
             let en_lam = (hsb_l / hsa_l).ln() - (hm - 1.0) * lnu - sp.integrate(ga_l, gb_l);
@@ -320,9 +370,15 @@ pub(crate) fn residuals(a: &Node, b: &Node, sp: Span, regime: Regime, p: &Params
 /// Laminar fraction of an interval in which transition occurs: free transition where the
 /// predicted amplification reaches `n_crit`, forced transition at `sp.s_forced`, whichever
 /// comes first.
-pub(crate) fn transition_fraction(a: &Node, b: &Node, sp: Span, p: &Params) -> f64 {
+pub(crate) fn transition_fraction(
+    a: &Node,
+    b: &Node,
+    sp: Span,
+    p: &Params,
+    b_turbulent: bool,
+) -> f64 {
     let s_forced = sp.s_forced - sp.sa;
-    let rate = |nd: &Node| amplification_rate(nd.h(), nd.theta, p.re * nd.ue * nd.theta);
+    let rate = |nd: &Node| amplification_rate(nd.h(), nd.theta, p.re * nd.ue * nd.theta, p.af_sep);
     let rate_a = rate(a);
     let need = p.n_crit - a.s1;
     // Amplification up to the transition point, with the state there interpolated between
@@ -331,11 +387,19 @@ pub(crate) fn transition_fraction(a: &Node, b: &Node, sp: Span, p: &Params) -> f
     // when it moves from one interval to the next
     // The shape factor there is not taken below that of node `a`: interpolated towards a
     // turbulent node `b`, it would hardly amplify disturbances, and a transition near `b`
-    // would confirm itself as well as one near `a` (two solutions, iterations alternate)
+    // would confirm itself as well as one near `a` (two solutions, iterations alternate).
+    // With a laminar node `b` (regime decisions) the plain interpolation is used: for
+    // ft = 1 the integral then equals the amplification of the laminar interval equation,
+    // so that both decisions (transition in this interval or further downstream) agree
     let dn = |ft: f64| {
         let theta = a.theta + ft * (b.theta - a.theta);
         let ue = a.ue + ft * (b.ue - a.ue);
-        let m = (a.m + ft * (b.m - a.m)).max(a.h() * ue * theta);
+        let m_lin = a.m + ft * (b.m - a.m);
+        let m = if b_turbulent {
+            m_lin.max(a.h() * ue * theta)
+        } else {
+            m_lin
+        };
         let t = Node {
             s1: a.s1,
             theta,
@@ -678,14 +742,13 @@ pub(crate) fn march_direct(
         } else {
             // Try laminar first, then check for transition within the interval
             let lam = solve_interval_any(&a, guess, sp, Regime::Laminar, p).unwrap_or(guess);
-            let ft = transition_fraction(&a, &lam, sp, p);
+            let ft = transition_fraction(&a, &lam, sp, p, false);
             if ft >= 1.0 && lam.s1 < p.n_crit && s < s_forced {
                 nodes.push(lam);
                 regimes.push(Regime::Laminar);
                 continue;
             }
-            let ctr =
-                turbulent::ctau_at_transition(lam.theta, lam.h().clamp(1.4, p.h_tr_max), p.re, ue);
+            let ctr = transition_ctau(lam.theta, lam.h().clamp(1.4, p.h_tr_max), ue, p);
             (Regime::Transition, Node { s1: ctr, ..lam })
         };
         let b = solve_interval_any(&a, guess, sp, regime, p).unwrap_or(guess);
@@ -699,6 +762,115 @@ pub(crate) fn march_direct(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Laminar march with the edge velocity of an XFOIL boundary-layer dump (upper
+    /// surface), started from the dump state at `RUSTFOIL_DUMP_X0`; prints H of XFOIL and
+    /// of these equations up to `RUSTFOIL_DUMP_X1`. Diagnostic, run with
+    /// `RUSTFOIL_DUMP=file RUSTFOIL_DUMP_RE=1e6 cargo test --release -- --ignored dump`.
+    #[test]
+    #[ignore]
+    fn laminar_march_on_xfoil_dump() {
+        let var = |k: &str, d: f64| {
+            std::env::var(k)
+                .ok()
+                .and_then(|v| v.parse().ok())
+                .unwrap_or(d)
+        };
+        let path = std::env::var("RUSTFOIL_DUMP").expect("RUSTFOIL_DUMP");
+        let (re, x0, x1) = (
+            var("RUSTFOIL_DUMP_RE", 1e6),
+            var("RUSTFOIL_DUMP_X0", 0.001),
+            var("RUSTFOIL_DUMP_X1", 0.02),
+        );
+        let rows: Vec<Vec<f64>> = std::fs::read_to_string(path)
+            .unwrap()
+            .lines()
+            .filter(|l| !l.starts_with('#'))
+            .map(|l| {
+                l.split_whitespace()
+                    .filter_map(|t| t.parse().ok())
+                    .collect()
+            })
+            .filter(|v: &Vec<f64>| v.len() >= 8)
+            .collect();
+        // Upper surface from the leading edge: dump rows in reverse order up to the
+        // smallest x
+        let le = (0..rows.len())
+            .take_while(|&i| i == 0 || rows[i][1] <= rows[i - 1][1] + 1e-12)
+            .last()
+            .unwrap();
+        let up: Vec<&Vec<f64>> = rows[..=le].iter().rev().collect();
+        let k0 = up.iter().position(|r| r[1] >= x0).unwrap();
+        let node = |r: &Vec<f64>| Node {
+            s1: 0.0,
+            theta: r[5],
+            m: r[3].abs() * r[4],
+            ue: r[3].abs(),
+        };
+        let p = Params::new(re, 1e9);
+        if let Ok(ct) = std::env::var("RUSTFOIL_DUMP_CTAU") {
+            // Turbulent march with XFOIL's edge velocity from the dump state and the given
+            // shear stress coefficient
+            let mut a = Node {
+                s1: ct.parse().unwrap(),
+                ..node(up[k0])
+            };
+            let mut s = 1.0;
+            println!("     x    H xfoil  H march  theta xfoil  theta march  ctau");
+            for k in k0 + 1..up.len() {
+                if up[k][1] > x1 {
+                    break;
+                }
+                let ds = (up[k][0] - up[k - 1][0]).abs();
+                let ue = up[k][3].abs();
+                let guess = Node {
+                    m: a.h() * ue * a.theta,
+                    ue,
+                    ..a
+                };
+                let Some(b) =
+                    solve_interval(&a, guess, Span::new(s, s + ds), Regime::Turbulent, &p)
+                else {
+                    println!("{:.4}: no solution", up[k][1]);
+                    break;
+                };
+                println!(
+                    "{:.4}  {:7.3}  {:7.3}  {:.3e}  {:.3e}  {:.3e}",
+                    up[k][1],
+                    up[k][7],
+                    b.h(),
+                    up[k][5],
+                    b.theta,
+                    b.s1
+                );
+                a = b;
+                s += ds;
+            }
+            return;
+        }
+        // Residuals (momentum, shape) of these equations with the XFOIL states at both
+        // ends, compared with the change of ln theta and ln H* over the interval
+        let mut s = 0.0;
+        println!("     x    H xfoil  R momentum  R shape   dln(theta)  dln(H*)");
+        for k in k0 + 1..up.len() {
+            if up[k][1] > x1 {
+                break;
+            }
+            let ds = (up[k][0] - up[k - 1][0]).abs();
+            let (a, b) = (node(up[k - 1]), node(up[k]));
+            let r = residuals(&a, &b, Span::new(s, s + ds), Regime::Laminar, &p);
+            println!(
+                "{:.4}  {:7.3}  {:+.3e}  {:+.3e}  {:+.3e}  {:+.3e}",
+                up[k][1],
+                up[k][7],
+                r[1],
+                r[2],
+                (b.theta / a.theta).ln(),
+                (up[k][8] / up[k - 1][8]).ln()
+            );
+            s += ds;
+        }
+    }
 
     fn flat_plate(n: usize, s_end: f64) -> Vec<(f64, f64)> {
         // Geometric spacing from s = 1e-4

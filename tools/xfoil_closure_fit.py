@@ -64,7 +64,7 @@ def laminar_rows(dump: pathlib.Path, re: float, xtr: tuple[float, float],
     # Airfoil stations (upper TE -> LE -> lower TE), split at the stagnation point
     foil = []
     for r in rows:
-        if foil and r[1] > 1.0001 and foil[-1][1] > 0.999:
+        if foil and r[0] <= foil[-1][0] + 1e-9:
             break
         foil.append(r)
     stag = next(i for i in range(1, len(foil)) if foil[i][3] * foil[i - 1][3] <= 0)

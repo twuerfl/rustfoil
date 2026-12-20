@@ -17,12 +17,13 @@ def xfoil_side(path: str, upper: bool) -> list[dict]:
         v = line.split()
         if len(v) < 8:
             continue
-        rows.append({"x": float(v[1]), "y": float(v[2]), "ue": float(v[3]), "dstar": float(v[4]),
+        rows.append({"s": float(v[0]), "x": float(v[1]), "y": float(v[2]), "ue": float(v[3]), "dstar": float(v[4]),
                      "theta": float(v[5]), "cf": float(v[6]), "h": float(v[7])})
-    # Airfoil points (x <= 1) in XFOIL order: upper TE -> LE -> lower TE, then the wake
+    # Airfoil points in XFOIL order: upper TE -> LE -> lower TE, then the wake (its arc
+    # length restarts at the trailing edge)
     foil = []
     for r in rows:
-        if foil and r["x"] > 1.0001 and foil[-1]["x"] > 0.999:
+        if foil and r["s"] <= foil[-1]["s"] + 1e-9:
             break
         foil.append(r)
     le = min(range(len(foil)), key=lambda i: foil[i]["x"])
