@@ -327,30 +327,7 @@ impl PanelSolver {
             };
         }
 
-        // Locate front stagnation point where gamma changes sign from negative (upper) to positive (lower)
-        let mut stag_index = self.airfoil.le_index;
-        let mut stag_s = self.airfoil.le_s;
-        let search_start = self.airfoil.le_index.saturating_sub(n / 4).max(1);
-        let search_end = (self.airfoil.le_index + n / 4).min(n - 2);
-
-        for i in search_start..=search_end {
-            if gamma[i].abs() <= 1e-9 {
-                stag_index = i;
-                stag_s = self.airfoil.s[i];
-                break;
-            } else if gamma[i] < 0.0 && gamma[i + 1] >= -1e-9 {
-                if gamma[i + 1].abs() <= 1e-9 {
-                    stag_index = i + 1;
-                    stag_s = self.airfoil.s[i + 1];
-                } else {
-                    let dg = gamma[i + 1] - gamma[i];
-                    let frac = (-gamma[i] / dg).clamp(0.0, 1.0);
-                    stag_s = self.airfoil.s[i] + frac * (self.airfoil.s[i + 1] - self.airfoil.s[i]);
-                    stag_index = i;
-                }
-                break;
-            }
-        }
+        let (stag_index, stag_s) = front_stagnation(&self.airfoil, &gamma);
 
         // Integrate surface pressure for Cl, Cm_c/4, and optional flap hinge moment Ch
         let alpha_rad = alpha_deg.to_radians();
@@ -404,6 +381,36 @@ impl PanelSolver {
             ch,
         }
     }
+}
+
+/// Front stagnation point (node index before it, arc length), where `gamma` changes sign
+/// from negative (upper surface) to positive (lower surface) near the leading edge.
+pub(crate) fn front_stagnation(airfoil: &Airfoil, gamma: &[f64]) -> (usize, f64) {
+    let n = gamma.len();
+    let mut stag_index = airfoil.le_index;
+    let mut stag_s = airfoil.le_s;
+    let search_start = airfoil.le_index.saturating_sub(n / 4).max(1);
+    let search_end = (airfoil.le_index + n / 4).min(n - 2);
+
+    for i in search_start..=search_end {
+        if gamma[i].abs() <= 1e-9 {
+            stag_index = i;
+            stag_s = airfoil.s[i];
+            break;
+        } else if gamma[i] < 0.0 && gamma[i + 1] >= -1e-9 {
+            if gamma[i + 1].abs() <= 1e-9 {
+                stag_index = i + 1;
+                stag_s = airfoil.s[i + 1];
+            } else {
+                let dg = gamma[i + 1] - gamma[i];
+                let frac = (-gamma[i] / dg).clamp(0.0, 1.0);
+                stag_s = airfoil.s[i] + frac * (airfoil.s[i + 1] - airfoil.s[i]);
+                stag_index = i;
+            }
+            break;
+        }
+    }
+    (stag_index, stag_s)
 }
 
 /// Streamfunction influence coefficients at field point `p` of a flat panel `p1 -> p2` carrying a

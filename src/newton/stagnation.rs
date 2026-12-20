@@ -18,7 +18,7 @@ impl System<'_> {
     /// node layout changed.
     pub(super) fn locate_stagnation(&mut self) -> bool {
         let n = self.n;
-        let le = self.solver.airfoil.le_index;
+        let le = self.airfoil.le_index;
         let lo = le.saturating_sub(n / 4).max(1);
         let hi = (le + n / 4).min(n - 3);
         // Keep the current panel while it encloses the sign change
@@ -56,7 +56,7 @@ impl System<'_> {
     /// Stagnation-point arc length between the nodes `stag_index` and `stag_index + 1`
     /// (linear interpolation of the contour velocity).
     pub(super) fn update_stagnation_s(&mut self) {
-        let s = &self.solver.airfoil.s;
+        let s = &self.airfoil.s;
         let i = self.stag_index;
         let frac = self.stagnation_fraction().0;
         self.stag_s = s[i] + frac * (s[i + 1] - s[i]);
@@ -116,7 +116,7 @@ impl System<'_> {
     /// Velocity gradient `du_e/ds` at the stagnation point from the two enclosing nodes.
     fn stagnation_gradient(&self) -> f64 {
         let i = self.stag_index;
-        let s = &self.solver.airfoil.s;
+        let s = &self.airfoil.s;
         ((self.gamma[i + 1] - self.gamma[i]) / (s[i + 1] - s[i])).max(1e-6)
     }
 
@@ -131,8 +131,8 @@ impl System<'_> {
     /// column (through the velocities of the two nodes enclosing the stagnation point).
     pub(super) fn stagnation_sensitivity(&self) -> Vec<f64> {
         let i = self.stag_index;
-        let nm = self.n_m();
-        let h = self.solver.airfoil.s[i + 1] - self.solver.airfoil.s[i];
+        let nm = self.n_mg();
+        let h = self.airfoil.s[i + 1] - self.airfoil.s[i];
         let (_, f0, f1) = self.stagnation_fraction();
         let (d0, d1) = (h * f0, h * f1);
         (0..nm)

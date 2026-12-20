@@ -37,7 +37,7 @@ impl System<'_> {
     }
 
     pub(super) fn forced_transition(&mut self) {
-        let pts = &self.solver.airfoil.points;
+        let pts = &self.airfoil.points;
         let sides = self.sides();
         for (side, (idx, xi)) in sides.iter().enumerate() {
             let xtr = self.xtr[side];

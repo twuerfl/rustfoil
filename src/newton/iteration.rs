@@ -110,8 +110,9 @@ impl System<'_> {
         }
     }
 
-    /// Largest admissible fraction of the Newton update `dx`.
-    fn relaxation(&self, dx: &[f64]) -> f64 {
+    /// Largest admissible fraction of the Newton update `dx` (own unknowns; `dmg`: update
+    /// of all global mass-defect columns).
+    pub(super) fn relaxation(&self, dx: &[f64], dmg: &[f64]) -> f64 {
         let mut rlx: f64 = 1.0;
         // Largest fraction keeping the relative change of `value` within [-lo, hi]
         let limit = |value: f64, delta: f64, lo: f64, hi: f64| -> f64 {
@@ -138,7 +139,7 @@ impl System<'_> {
             let b = self.base(r);
             let old = rlx;
             rlx = rlx.min(limit(nd.theta, dx[b + 1], 0.5, REL_UP));
-            let (dstar, d_dstar) = self.dstar_update(r, dx);
+            let (dstar, d_dstar) = self.dstar_update(r, dx, dmg);
             if !simi.contains(&r) {
                 rlx = rlx.min(limit(dstar, d_dstar, 0.5, REL_UP));
             }
@@ -167,10 +168,9 @@ impl System<'_> {
             }
         }
         // Contour velocity change
-        let nm = self.n_m();
         for i in 0..self.n {
-            let dg: f64 = (0..nm)
-                .map(|c| self.inter.dgamma[(i, c)] * dx[self.m_col(c)])
+            let dg: f64 = (0..self.n_mg())
+                .map(|c| self.inter.dgamma[(i, c)] * dmg[c])
                 .sum();
             if dg.abs() * rlx > DGAMMA_MAX {
                 rlx = DGAMMA_MAX / dg.abs();
@@ -187,19 +187,17 @@ impl System<'_> {
 
     /// Displacement thickness of a node and its change for the Newton update `dx`:
     /// `d delta* = (dm - delta* du_e) / u_e`.
-    fn dstar_update(&self, r: NodeRef, dx: &[f64]) -> (f64, f64) {
+    fn dstar_update(&self, r: NodeRef, dx: &[f64], dmg: &[f64]) -> (f64, f64) {
         let nd = self.node(r);
         let ue = nd.ue.abs().max(1e-6);
         let dstar = nd.m / ue;
         let dm: f64 = self.m_terms(r).iter().map(|&(j, w)| w * dx[j]).sum();
-        let due: f64 = (0..self.n_m())
-            .map(|c| self.due_dm(r, c) * dx[self.m_col(c)])
-            .sum();
+        let due: f64 = (0..self.n_mg()).map(|c| self.due_dm(r, c) * dmg[c]).sum();
         (dstar, (dm - dstar * due) / ue)
     }
 
     /// Largest relative update of `theta` and `delta*` over all nodes.
-    fn update_norm(&self, dx: &[f64], rlx: f64) -> f64 {
+    pub(super) fn update_norm(&self, dx: &[f64], dmg: &[f64], rlx: f64) -> f64 {
         let mut nrm: f64 = 0.0;
         let simi = self.similarity_nodes();
         for r in (0..self.n)
@@ -210,7 +208,7 @@ impl System<'_> {
             let b = self.base(r);
             nrm = nrm.max((rlx * dx[b + 1] / nd.theta).abs());
             if !simi.contains(&r) {
-                let (dstar, d_dstar) = self.dstar_update(r, dx);
+                let (dstar, d_dstar) = self.dstar_update(r, dx, dmg);
                 nrm = nrm.max((rlx * d_dstar / dstar).abs());
             }
         }
@@ -266,7 +264,8 @@ pub(crate) fn solve(
         if dx.iter().any(|v| !v.is_finite()) {
             break;
         }
-        let mut rlx = sys.relaxation(&dx);
+        let dmg = sys.dm_global(&dx);
+        let mut rlx = sys.relaxation(&dx, &dmg);
         // Period-2 cycle (the same residual as two iterations before, typically from the
         // non-smooth reset of the nodes next to the stagnation point): damp the step
         let rmax = res.iter().fold(0.0_f64, |m, r| m.max(r.abs()));
@@ -277,7 +276,7 @@ pub(crate) fn solve(
             }
         }
         r_hist.push(rmax);
-        let nrm = sys.update_norm(&dx, rlx);
+        let nrm = sys.update_norm(&dx, &dmg, rlx);
         if std::env::var("RUSTFOIL_NEWTON_DEBUG").is_ok() {
             let (imax, rmax) = res.iter().enumerate().fold((0, 0.0_f64), |b, (i, r)| {
                 if r.abs() > b.1 { (i, r.abs()) } else { b }

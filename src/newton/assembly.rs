@@ -22,9 +22,10 @@ impl System<'_> {
         b: NodeRef,
         shift: Option<&[f64]>,
     ) {
-        // The dense columns of `jac` are the mass-defect columns in their order
+        // The dense columns of `jac` are the global mass-defect columns in their order
+        let xo = self.x_off;
         for (e, re) in r.iter().enumerate() {
-            let rr = row + e;
+            let rr = xo + row + e;
             res[rr] = *re;
             if let Some(ds) = shift
                 && jl[e][8] != 0.0
@@ -35,11 +36,11 @@ impl System<'_> {
             }
             for (off, nd) in [(0, a), (4, Some(b))] {
                 let Some(nd) = nd else { continue };
-                let bs = self.base(nd);
+                let bs = xo + self.base(nd);
                 jac[(rr, bs)] += jl[e][off];
                 jac[(rr, bs + 1)] += jl[e][off + 1];
                 for (j, w) in self.m_terms(nd) {
-                    jac[(rr, j)] += jl[e][off + 2] * w;
+                    jac[(rr, xo + j)] += jl[e][off + 2] * w;
                 }
                 let d_ue = jl[e][off + 3];
                 if d_ue != 0.0 {
@@ -51,11 +52,17 @@ impl System<'_> {
         }
     }
 
-    /// Residual vector and Jacobian of the whole system.
+    /// Residual vector and Jacobian of the whole system (single element).
     pub(super) fn assemble(&self) -> (Vec<f64>, BorderedMatrix) {
-        let dim = self.dim();
-        let mut res = vec![0.0; dim];
+        let mut res = vec![0.0; self.dim()];
         let mut jac = BorderedMatrix::zeros(&self.dense_columns());
+        self.assemble_into(&mut res, &mut jac);
+        (res, jac)
+    }
+
+    /// Add the element's residuals and Jacobian rows at offset `x_off` of the global system
+    /// (dense columns: the global mass-defect columns).
+    pub(super) fn assemble_into(&self, res: &mut [f64], jac: &mut BorderedMatrix) {
         let p = self.p;
         let ds_stag = self.stagnation_sensitivity();
         for (side, (idx, xi)) in self.sides().into_iter().enumerate() {
@@ -69,7 +76,7 @@ impl System<'_> {
             let i_other = if side == 0 { i0 + 1 } else { i0 - 1 };
             let b0 = self.node(NodeRef::Contour(i0));
             let ue_other = self.node(NodeRef::Contour(i_other)).ue;
-            let hs = (self.solver.airfoil.s[i0] - self.solver.airfoil.s[i_other]).abs();
+            let hs = (self.airfoil.s[i0] - self.airfoil.s[i_other]).abs();
             let grad = |ua: f64, ub: f64| ((ua + ub) / hs).max(1e-6);
             let r0 = ble::similarity_residuals(&b0, grad(b0.ue, ue_other), &p);
             let mut jl = [[0.0; 9]; 3];
@@ -92,7 +99,7 @@ impl System<'_> {
                 }
             }
             let (b0r, other) = (NodeRef::Contour(i0), NodeRef::Contour(i_other));
-            self.add_block(&mut jac, &mut res, 3 * i0, &r0, &jl, Some(other), b0r, None);
+            self.add_block(jac, res, 3 * i0, &r0, &jl, Some(other), b0r, None);
             // A node very close to the stagnation point carries no interval: the surface
             // starts at the next node, again with the similarity solution (for its own
             // velocity gradient u_e / s)
@@ -121,16 +128,7 @@ impl System<'_> {
                         jl[e][col] = (rr[e] - r1[e]) / h;
                     }
                 }
-                self.add_block(
-                    &mut jac,
-                    &mut res,
-                    3 * idx[1],
-                    &r1,
-                    &jl,
-                    None,
-                    rb,
-                    Some(&shift),
-                );
+                self.add_block(jac, res, 3 * idx[1], &r1, &jl, None, rb, Some(&shift));
             }
             for k in k0..idx.len() {
                 let (ra, rb) = (NodeRef::Contour(idx[k - 1]), NodeRef::Contour(idx[k]));
@@ -138,16 +136,7 @@ impl System<'_> {
                 let ib = idx[k];
                 let sp = self.span(side, xi[k - 1], xi[k]);
                 let (r, jl) = ble::jacobian(&a, &b, sp, self.regime[ib], &p);
-                self.add_block(
-                    &mut jac,
-                    &mut res,
-                    3 * ib,
-                    &r,
-                    &jl,
-                    Some(ra),
-                    rb,
-                    Some(&shift),
-                );
+                self.add_block(jac, res, 3 * ib, &r, &jl, Some(ra), rb, Some(&shift));
             }
         }
         // First wake node
@@ -160,34 +149,25 @@ impl System<'_> {
         let (cu, cl) = (self.te_ctau(iu), self.te_ctau(il));
         let tsum = nu.theta + nl.theta;
         let ctw = (cu * nu.theta + cl * nl.theta) / tsum;
-        let row = self.base(NodeRef::Wake(0));
+        let xo = self.x_off;
+        let row = xo + self.base(NodeRef::Wake(0));
         res[row] = w0.s1 - ctw;
         res[row + 1] = w0.theta - tsum;
         jac[(row, row)] += 1.0;
         jac[(row + 1, row + 1)] += 1.0;
         for (i, nd, c) in [(iu, nu, cu), (il, nl, cl)] {
             if self.is_turbulent(i) {
-                jac[(row, 3 * i)] -= nd.theta / tsum;
+                jac[(row, xo + 3 * i)] -= nd.theta / tsum;
             }
-            jac[(row, 3 * i + 1)] -= (c - ctw) / tsum;
-            jac[(row + 1, 3 * i + 1)] -= 1.0;
+            jac[(row, xo + 3 * i + 1)] -= (c - ctw) / tsum;
+            jac[(row + 1, xo + 3 * i + 1)] -= 1.0;
         }
         // Wake intervals
         for k in 1..self.nw {
             let (ra, rb) = (NodeRef::Wake(k - 1), NodeRef::Wake(k));
             let (a, b) = (self.node(ra), self.node(rb));
             let (r, jl) = ble::jacobian(&a, &b, self.wake_span(k), Regime::Wake, &p);
-            self.add_block(
-                &mut jac,
-                &mut res,
-                self.base(rb),
-                &r,
-                &jl,
-                Some(ra),
-                rb,
-                None,
-            );
+            self.add_block(jac, res, self.base(rb), &r, &jl, Some(ra), rb, None);
         }
-        (res, jac)
     }
 }

@@ -38,6 +38,7 @@ mod transition;
 pub(crate) use cascade::{solve_viscous, sweep_alpha};
 use iteration::solve;
 
+use crate::airfoil::Airfoil;
 use crate::bl_equations::{self as ble, Node, Params, Regime, Span};
 use crate::boundary_layer::SurfaceBoundaryLayer;
 use crate::interaction::Interaction;
@@ -94,9 +95,18 @@ pub(crate) enum Start<'b> {
     Previous(&'b NewtonState),
 }
 
+/// Coupled boundary-layer system of one element (the whole airfoil for a single element).
+/// The unknowns `x` are the element's own; with several elements, the edge velocities also
+/// depend on the mass defects of the others (`m_ext`), the interaction matrices then have
+/// the global mass-defect columns (the element's own starting at `m_off`) and the element's
+/// equations sit at row and column offset `x_off` of the global system.
 struct System<'a> {
-    solver: &'a PanelSolver,
+    airfoil: &'a Airfoil,
     inter: Interaction,
+    x_off: usize,
+    m_off: usize,
+    /// Mass defects in all global columns (the element's own entries are unused).
+    m_ext: Vec<f64>,
     p: Params,
     n: usize,
     nw: usize,
@@ -121,8 +131,24 @@ impl<'a> System<'a> {
         3 * self.n + 2 + 3 * (self.nw - 1)
     }
 
+    /// Number of the element's own mass-defect columns.
     fn n_m(&self) -> usize {
         self.n + self.nw - 1
+    }
+
+    /// Number of global mass-defect columns.
+    fn n_mg(&self) -> usize {
+        self.inter.dgamma.ncols()
+    }
+
+    /// Changes of all global mass-defect columns for a Newton update `dx` of the element's
+    /// own unknowns (the other elements' entries zero).
+    fn dm_global(&self, dx: &[f64]) -> Vec<f64> {
+        let mut d = vec![0.0; self.n_mg()];
+        for c in 0..self.n_m() {
+            d[self.m_off + c] = dx[self.m_col(c)];
+        }
+        d
     }
 
     /// Marks the mass-defect columns of the Jacobian (dense through the edge velocities).
@@ -154,7 +180,7 @@ impl<'a> System<'a> {
     /// Interval ending at wake node `k`; wake arc lengths continue the surface arc length
     /// from the stagnation point (mean of both surfaces at the trailing edge).
     fn wake_span(&self, k: usize) -> Span {
-        let s_te = 0.5 * self.solver.airfoil.s[self.n - 1];
+        let s_te = 0.5 * self.airfoil.s[self.n - 1];
         let ws = &self.inter.wake.s;
         Span::new(s_te + ws[k - 1], s_te + ws[k])
     }
@@ -177,7 +203,7 @@ impl<'a> System<'a> {
         }
     }
 
-    /// Derivative of the edge velocity of a node with respect to mass-defect column `c`.
+    /// Derivative of the edge velocity of a node with respect to global mass-defect column `c`.
     fn due_dm(&self, r: NodeRef, c: usize) -> f64 {
         match r {
             NodeRef::Contour(i) => self.sgn(i) * self.inter.dgamma[(i, c)],
@@ -185,8 +211,13 @@ impl<'a> System<'a> {
         }
     }
 
+    /// Mass defects in all global columns.
     fn mvec(&self) -> Vec<f64> {
-        (0..self.n_m()).map(|c| self.x[self.m_col(c)]).collect()
+        let mut m = self.m_ext.clone();
+        for c in 0..self.n_m() {
+            m[self.m_off + c] = self.x[self.m_col(c)];
+        }
+        m
     }
 
     fn update_velocity(&mut self) {
@@ -231,7 +262,7 @@ impl<'a> System<'a> {
     /// Contour indices of both surfaces in marching order and their arc lengths from the
     /// stagnation point.
     fn sides(&self) -> [(Vec<usize>, Vec<f64>); 2] {
-        let s = &self.solver.airfoil.s;
+        let s = &self.airfoil.s;
         let up: Vec<usize> = (0..=self.stag_index).rev().collect();
         let lo: Vec<usize> = (self.stag_index + 1..self.n).collect();
         let xi = |idx: &[usize]| idx.iter().map(|&i| (s[i] - self.stag_s).abs()).collect();

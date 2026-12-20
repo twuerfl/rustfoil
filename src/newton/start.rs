@@ -5,6 +5,11 @@
 use super::*;
 use crate::turbulent::{self, TurbState};
 
+/// Number of wake nodes for an element of `n` contour nodes.
+pub(super) fn wake_nodes(n: usize) -> usize {
+    (n / 5).max(20)
+}
+
 impl<'a> System<'a> {
     /// Coupled system at `alpha_deg` with its starting solution (see `solve`).
     pub(super) fn start(
@@ -15,18 +20,37 @@ impl<'a> System<'a> {
         start: Start<'_>,
     ) -> Self {
         let n = solver.n_nodes;
-        let nw = (n / 5).max(20);
-        let inter = solver.interaction(alpha_deg, nw);
-        let inv = solver.solve_alpha(alpha_deg, 0.0);
-        let mut sys = System {
-            solver,
+        let inter = solver.interaction(alpha_deg, wake_nodes(n));
+        let mut sys = System::new(&solver.airfoil, inter, p, xtr, 0, 0);
+        sys.initialize(start);
+        sys
+    }
+
+    /// System of an element with the interaction matrices `inter` (wake included), all
+    /// unknowns zero; see `System` for `x_off` and `m_off`.
+    pub(super) fn new(
+        airfoil: &'a Airfoil,
+        inter: Interaction,
+        p: Params,
+        xtr: [f64; 2],
+        x_off: usize,
+        m_off: usize,
+    ) -> Self {
+        let n = airfoil.points.len();
+        let nw = inter.wake.points.len();
+        let (stag_index, stag_s) = crate::panel::front_stagnation(airfoil, &inter.gamma_inv);
+        System {
+            airfoil,
+            x_off,
+            m_off,
+            m_ext: vec![0.0; inter.dgamma.ncols()],
             p,
             n,
             nw,
             xtr,
             s_forced: [f64::INFINITY; 2],
-            stag_index: inv.stag_index.clamp(1, n - 3),
-            stag_s: inv.stag_s,
+            stag_index: stag_index.clamp(1, n - 3),
+            stag_s,
             stag_zone: [false; 2],
             stag_zone_index: usize::MAX,
             regime: vec![Regime::Laminar; n],
@@ -34,42 +58,45 @@ impl<'a> System<'a> {
             gamma: inter.gamma_inv.clone(),
             uw: inter.uw_inv.clone(),
             inter,
-        };
+        }
+    }
+
+    /// Starting solution (see `solve`).
+    pub(super) fn initialize(&mut self, start: Start<'_>) {
         let mut march = false;
         match start {
-            Start::Previous(state) if state.x.len() == sys.x.len() => {
+            Start::Previous(state) if state.x.len() == self.x.len() => {
                 // Converged state of a neighbouring operating point: same unknowns, the
                 // stagnation point moves to its new panel below
-                sys.x.clone_from(&state.x);
-                sys.regime.clone_from(&state.regime);
-                sys.stag_index = state.stag_index;
-                sys.update_velocity();
+                self.x.clone_from(&state.x);
+                self.regime.clone_from(&state.regime);
+                self.stag_index = state.stag_index;
+                self.update_velocity();
             }
             Start::Previous(_) => {
-                sys.locate_stagnation();
-                sys.forced_transition();
-                sys.initial_march();
+                self.locate_stagnation();
+                self.forced_transition();
+                self.initial_march();
                 march = true;
             }
             Start::Hybrid(bl) => {
-                sys.locate_stagnation();
-                sys.forced_transition();
-                sys.initial_from(bl);
+                self.locate_stagnation();
+                self.forced_transition();
+                self.initial_from(bl);
             }
         }
-        sys.locate_stagnation();
-        sys.forced_transition();
-        sys.reset_first_nodes();
-        sys.update_velocity();
-        sys.update_stagnation_s();
+        self.locate_stagnation();
+        self.forced_transition();
+        self.reset_first_nodes();
+        self.update_velocity();
+        self.update_stagnation_s();
         if march {
-            sys.update_regimes();
+            self.update_regimes();
         } else {
             // Keep the transition points of the starting solution for the first step (with
             // its states, the amplification can fall short of n_crit there)
-            sys.mark_transition_nodes();
+            self.mark_transition_nodes();
         }
-        sys
     }
 
     /// Starting solution: local march with the inviscid edge velocity on both surfaces and
@@ -97,7 +124,7 @@ impl<'a> System<'a> {
     /// Starting solution from a boundary-layer solution of the displacement-body coupling
     /// (stations at the contour nodes); the wake is marched with the inviscid wake velocity.
     fn initial_from(&mut self, surfaces: [&SurfaceBoundaryLayer; 2]) {
-        let pts = &self.solver.airfoil.points;
+        let pts = &self.airfoil.points;
         let mut found = vec![false; self.n];
         for st in surfaces.iter().flat_map(|bl| bl.stations.iter()) {
             let Some(i) = (0..self.n).find(|&i| (pts[i].x - st.x).hypot(pts[i].y - st.y) < 1e-9)
