@@ -14,6 +14,9 @@ Sources:
   two also with zigzag trips). Distributed under the UIUC
   conditions (GPL): GPL.TXT, MANIFEST.TXT and the copyright notice are copied alongside.
 
+Not written by this script: e387_ltpt.csv (NASA TM-4062, table B1, Langley LTPT; public
+domain), transcribed by hand from the scanned report and checked against the page images.
+
 Every CSV starts with `# key: value` lines (name, source, geometry, flap, xtr, mach, ncrit)
 followed by the columns `re,alpha,cl,cd` (empty field: not measured).
 """

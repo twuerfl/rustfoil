@@ -141,7 +141,7 @@ cargo test --release
 | `tests/flap_verification.rs` | Klappenwirksamkeit τ und $\partial C_m/\partial\delta$ nach Glauert (1927), 0,20c-Klappe nach NACA Rep. 661 (ΔCL, ΔCm, Ch); Klappen-Sweep (δ = −10…15°): Konvergenz, Cl(α)-Verlauf, viskose Wirksamkeit |
 | `tests/correlation_12_airfoils.rs` | 12 Referenzprofile (Nullauftriebswinkel, Anstieg, Cd-Bereiche, Re- und Klappeneinfluss) |
 | `tests/bubble_regression.rs` | 26 Ablöseblasen-Fälle gegen XFOIL 6.99 (Umschlagort, CD, CL) |
-| `tests/measured_regression.rs` | 21 Windkanal-Messreihen (siehe unten): RMS ΔCL bei gleichem α und ΔCD bei gleichem CL je Messreihe |
+| `tests/measured_regression.rs` | 22 Windkanal-Messreihen (siehe unten): RMS ΔCL bei gleichem α und ΔCD bei gleichem CL je Messreihe |
 
 Abweichung gegenüber XFOIL (Re = 10⁶, `python3 tools/compare_xfoil.py`), Standardmodus `newton`:
 
@@ -158,7 +158,7 @@ Laminare Ablöseblasen (Vorderkante, Klappenknick, Hinterkante; 26 Fälle, `tool
 
 ### Vergleich mit Windkanalmessungen
 
-`tests/data/measured/` (`tools/fetch_measurements.py`): NACA 0012 bei Re = 6·10⁶ (Abbott & von Doenhoff; Ladson, NASA TM 4074, mit Stolperband; über NASA TMR) und 19 Messreihen der UIUC Low-Speed Airfoil Tests bei Re = 10⁵…5·10⁵ (E387, NACA 2414/2415, SD7037 und S7012 mit 0/5/10° Klappe, die Laminarprofile SD7003, FX 63-137, RG15, SD6060, NACA 64A010, MH32, SD7062 und SG6043, die letzten beiden auch mit Stolperband). *The UIUC data were produced under the UIUC Low-Speed Airfoil Tests program* (Selig et al., Summary of Low-Speed Airfoil Data Vols. 1–3); Lizenzbedingungen in `tests/data/measured/UIUC_NOTICE.TXT` und `GPL.TXT`.
+`tests/data/measured/` (`tools/fetch_measurements.py`): NACA 0012 bei Re = 6·10⁶ (Abbott & von Doenhoff; Ladson, NASA TM 4074, mit Stolperband; über NASA TMR), E387 im Langley Low-Turbulence Pressure Tunnel bei Re = 10⁵…4,6·10⁵ (NASA TM-4062, Tabelle B1, von Hand aus dem Scan übertragen) und 19 Messreihen der UIUC Low-Speed Airfoil Tests bei Re = 10⁵…5·10⁵ (E387, NACA 2414/2415, SD7037 und S7012 mit 0/5/10° Klappe, die Laminarprofile SD7003, FX 63-137, RG15, SD6060, NACA 64A010, MH32, SD7062 und SG6043, die letzten beiden auch mit Stolperband). *The UIUC data were produced under the UIUC Low-Speed Airfoil Tests program* (Selig et al., Summary of Low-Speed Airfoil Data Vols. 1–3); Lizenzbedingungen in `tests/data/measured/UIUC_NOTICE.TXT` und `GPL.TXT`.
 
 RMS über den Bereich anliegender Strömung, ΔCL bei gleichem α, ΔCD/CD bei gleichem CL (`python3 tools/compare_measured.py`, XFOIL 6.99 auf derselben Geometrie):
 
@@ -168,7 +168,8 @@ RMS über den Bereich anliegender Strömung, ΔCL bei gleichem α, ΔCD/CD bei g
 | Laminarprofile ohne Klappe (Re 10⁵–5·10⁵) | 0,03–0,13 / 8–16 % | 0,04–0,13 / 8–19 % |
 | Mit Stolperband (SD7062, SG6043) | 0,06–0,07 / 16–26 % | 0,02–0,05 / 14–22 % |
 | SD7037/S7012 mit 5/10° Klappe | 0,10–0,22 / 15–25 % | 0,08–0,20 / 14–24 % |
-| **alle 21 Messreihen** | **0,095 / 14,2 %** | **0,089 / 14,8 %** |
+| **NACA 0012 und UIUC (21 Messreihen)** | **0,095 / 14,2 %** | **0,089 / 14,8 %** |
+| E387, NASA LTPT (Re 10⁵–4,6·10⁵) | 0,043 / 8 % | 0,041 / 12 % |
 
 Beide Codes weichen ähnlich stark und meist in dieselbe Richtung ab: bei UIUC liegt CL rechnerisch etwa 0,05 zu hoch (≈ 0,4° Winkelversatz), die Klappen der UIUC-Modelle (Bandscharnier, Spaltabdeckung) wirken in der Messung deutlich schwächer als die ideal glatte Wölbklappe der Rechnung, und der Rauigkeitswiderstand der Stolperbänder ist nicht modelliert.
 

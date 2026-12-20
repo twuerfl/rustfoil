@@ -15,7 +15,8 @@ const STEP: f64 = 1.0;
 
 /// RMS limits per data set (lift, relative drag): calibrated state (comment; XFOIL 6.99 on
 /// the same geometry in brackets, from `tools/compare_measured.py`) plus 0.015 / 2 %.
-const LIMITS: [(&str, f64, f64); 21] = [
+const LIMITS: [(&str, f64, f64); 22] = [
+    ("e387_ltpt", 0.058, 0.100),          // 0.043  8.0 % (0.041 11.8 %)
     ("e387_uiuc", 0.076, 0.138),          // 0.061 11.8 % (0.060 13.9 %)
     ("fx63137_uiuc", 0.135, 0.154),       // 0.120 13.4 % (0.128 19.5 %)
     ("mh32_uiuc", 0.077, 0.111),          // 0.062  9.1 % (0.060  8.4 %)

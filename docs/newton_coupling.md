@@ -240,6 +240,16 @@ Hinterkantenwerte (Massenerhaltung).
   NACA 0012 Ladson bei hohem α: 3). RMS gegen die Messungen über alle Reihen
   ΔCl 0,122 → 0,095, ΔCd 17 % → 14,2 % (XFOIL 0,089 / 14,8 %). XFOIL-Vergleiche bei Re 10⁶
   und der Blasen-Testsatz unverändert.
+  - Turbulente Wandreibung nicht unter der laminaren desselben Zustands (Dissipation mit
+    derselben Cf). Damit stimmt Cf an allen 9300 turbulenten Stationen von XFOIL-Dumps
+    (`tools/xfoil_closure_fit.py --turbulent`, H 1,2–20) auf 10⁻⁶ überein; vorher lag sie
+    bei kleinem Re_θ und größerem H bis 2·10⁻⁴ darunter. Wirkung: Messreihen mit
+    Stolperband besser (SD7062 ΔCl 0,055 → 0,036, SG6043 ΔCd 25,5 → 22,3 %), sonst kaum
+    verändert. Die Klappenblase (NACA 0009, 15°, α = −4°, Cd 10 % über XFOIL) ändert sich
+    dadurch nicht; dort ist C_τ beim Wiederanlegen etwa so groß wie aus XFOIL rückgerechnet,
+    die Ursache liegt woanders (laminares H in der Blase höher, Umschlag später).
+  - E387-Messung aus dem Langley LTPT (NASA TM-4062, von Hand übertragen): ΔCl 0,043,
+    ΔCd 8 % (XFOIL 0,041 / 12 %).
 
   Im Bereich anliegender Strömung ist Newton genauer, bei hohen Anstellwinkeln schlechter
   (zu frühe Ablösung, nicht konvergierte Punkte), deshalb bleibt der bisherige Löser

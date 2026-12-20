@@ -192,6 +192,15 @@ fn laminar_terms(nd: &Node, p: &Params) -> (f64, f64, f64) {
     (hs, 0.5 * cf / nd.theta, (di - 0.5 * cf) / nd.theta)
 }
 
+/// Turbulent skin friction not below the laminar one of the same state: at small
+/// `Re_theta` (low Reynolds numbers, right behind transition and in reattaching bubbles) the
+/// viscous sublayer dominates. Matches XFOIL 6.99's turbulent `Cf` to 1e-6 over
+/// `H = 1.2...20` (`tools/xfoil_closure_fit.py --turbulent`); the turbulent correlation
+/// alone was up to 2e-4 lower there.
+pub(crate) fn turbulent_cf_floor(cf_turb: f64, nd: &Node, p: &Params) -> f64 {
+    cf_turb.max(laminar_closure(nd.h(), p.re * nd.ue * nd.theta).1)
+}
+
 /// Turbulent (or wake) closure of one node with `C_tau = s1`.
 fn turbulent_closure(nd: &Node, p: &Params, wake: bool) -> turbulent::Closure {
     let st = TurbState {
@@ -200,6 +209,10 @@ fn turbulent_closure(nd: &Node, p: &Params, wake: bool) -> turbulent::Closure {
         ctau: nd.s1.max(1e-8),
     };
     let mut c = turbulent::closure(&st, p.re, nd.ue);
+    // The wall term of the dissipation with the same friction
+    let cf = turbulent_cf_floor(c.cf, nd, p);
+    c.di += (cf - c.cf) * c.us / c.hs;
+    c.cf = cf;
     if wake {
         // No wall friction; two free shear layers
         c.di = 2.0 * (c.di - c.cf * c.us / c.hs);
