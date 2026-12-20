@@ -3,6 +3,8 @@
 laminar separation bubbles (leading-edge and flap-hinge bubbles), plus Cd.
 
     python3 tools/xtr_scan.py [--xfoil /path/to/xfoil]
+    python3 tools/xtr_scan.py --export tests/data/xfoil_bubbles.csv   # reference for
+                                                    # tests/bubble_regression.rs
 
 XFOIL results are cached in /tmp/opencode/xtr_scan_cache.json.
 """
@@ -49,13 +51,42 @@ def xfoil_polar(xfoil, dat, alphas, re):
         return out
 
 
+def export(args, cache, exe):
+    """XFOIL reference values of all cases (from the cache, else computed)."""
+    lines = [
+        "# XFOIL 6.99 (PPAR N 160, Ncrit 9, ITER 300, alphas of a case run in sequence) on the",
+        "# geometry of `rustfoil geometry <args> --panels 240`; written by tools/xtr_scan.py",
+        "case,re,alpha,cl,cd,xtr_top,xtr_bot",
+    ]
+    for label, geo, alphas, *opt in CASES:
+        re = opt[0] if opt else args.re
+        dat = f"/tmp/opencode/xtr_{label.replace(' ', '_')}.dat"
+        key = f"{label} {re}"
+        if key not in cache:
+            if not os.path.exists(dat):
+                subprocess.run([exe, "geometry", *geo, "--panels", "240", "-o", dat],
+                               check=True, capture_output=True, cwd=ROOT)
+            cache[key] = {str(k): v for k, v in xfoil_polar(args.xfoil, dat, alphas, re).items()}
+            CACHE.write_text(json.dumps(cache))
+        for a in alphas:
+            r = cache[key].get(str(round(float(a), 3)))
+            if r is not None:
+                lines.append(f"{label},{re:g},{a},{r[0]},{r[1]},{r[4]},{r[5]}")
+    pathlib.Path(args.export).write_text("\n".join(lines) + "\n")
+    print(f"{len(lines) - 3} points written to {args.export}")
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--xfoil", default="/tmp/opencode/Xfoil/bin/xfoil")
     ap.add_argument("--re", type=float, default=1e6)
+    ap.add_argument("--export", help="write the XFOIL reference values as CSV and exit")
     args = ap.parse_args()
     cache = json.loads(CACHE.read_text()) if CACHE.exists() else {}
     exe = ROOT / "target/release/rustfoil"
+    if args.export:
+        export(args, cache, exe)
+        return
     dx, dcd, dcl = [], [], []
     n_fallback = 0
     print("case        alpha | xtr top xf   rf    | xtr bot xf   rf    |  Cd xf    rf"
