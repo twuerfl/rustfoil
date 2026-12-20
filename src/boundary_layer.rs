@@ -170,6 +170,10 @@ pub struct BlStation {
     pub cf: f64,
     /// Tollmien-Schlichting amplification factor `n` (`ln(A/A_0)`).
     pub n_amp: f64,
+    /// Shear stress coefficient `C_tau` of turbulent stations (Newton coupling; `0`
+    /// otherwise).
+    #[serde(default)]
+    pub ctau: f64,
     /// True if flow at this station is turbulent.
     pub turbulent: bool,
     /// True if boundary layer is separated at this station.
@@ -944,6 +948,7 @@ fn integrate_surface_bl(
                 h,
                 cf: cf_lam,
                 n_amp,
+                ctau: 0.0,
                 turbulent: false,
                 separated: false,
             });
@@ -997,6 +1002,7 @@ fn integrate_surface_bl(
                 h,
                 cf: cf_freestream,
                 n_amp,
+                ctau: 0.0,
                 turbulent: true,
                 separated,
             });
@@ -1044,6 +1050,7 @@ fn integrate_surface_bl(
                 h,
                 cf: cf_freestream,
                 n_amp,
+                ctau: 0.0,
                 turbulent: true,
                 separated,
             });

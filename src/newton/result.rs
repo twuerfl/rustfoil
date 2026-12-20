@@ -49,6 +49,7 @@ pub(super) fn result(
                 h: nd.h(),
                 cf,
                 n_amp: if turb { cond.n_crit } else { nd.s1 },
+                ctau: if turb { nd.s1 } else { 0.0 },
                 turbulent: turb,
                 separated: cf < 0.0,
             });

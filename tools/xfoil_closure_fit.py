@@ -12,6 +12,8 @@ stations, the closure quantities as functions of H:
 
 With --bubbles, cases with laminar separation bubbles (low Re, larger incidence) are run and
 stations up to the one before transition are kept, to cover the separated range of H.
+With --turbulent, the turbulent stations of both case sets are written instead (H, H*,
+Cf referred to the edge velocity, Re_theta).
 """
 
 import math
@@ -91,9 +93,51 @@ def laminar_rows(dump: pathlib.Path, re: float, xtr: tuple[float, float],
     return out
 
 
+def turbulent_rows(dump: pathlib.Path, re: float, xtr: tuple[float, float]) -> list[tuple]:
+    """Turbulent airfoil stations behind transition: (x, H, H*, Cf_edge, Re_theta)."""
+    rows = []
+    for line in dump.read_text().splitlines():
+        if line.startswith("#"):
+            continue
+        v = [float(t) for t in line.split()]
+        if len(v) >= 12:
+            rows.append(v)
+    foil = []
+    for r in rows:
+        if foil and r[0] <= foil[-1][0] + 1e-9:
+            break
+        foil.append(r)
+    stag = next(i for i in range(1, len(foil)) if foil[i][3] * foil[i - 1][3] <= 0)
+    out = []
+    for side, x_tr in ((foil[:stag][::-1], xtr[0]), (foil[stag:], xtr[1])):
+        for b in side:
+            if b[1] <= x_tr + 0.005:
+                continue
+            ue = abs(b[3])
+            rt = re * ue * b[5]
+            out.append((b[1], b[7], b[8], b[6] / ue ** 2, rt))
+    return out
+
+
 def main() -> None:
     xfoil = os.environ["XFOIL"]
     bubbles = "--bubbles" in sys.argv[1:]
+    turbulent = "--turbulent" in sys.argv[1:]
+    if turbulent:
+        # Turbulent stations, bubble cases (reattachment: large H right behind transition)
+        print("naca,re,alpha,x,H,Hs,Cf,Re_theta")
+        with tempfile.TemporaryDirectory() as tmp:
+            for naca, re, alpha in BUBBLE_CASES + CASES:
+                dump = pathlib.Path(tmp) / f"{naca}_{re:g}_{alpha:g}.dump"
+                try:
+                    xtr = run_case(xfoil, naca, re, alpha, dump)
+                except subprocess.TimeoutExpired:
+                    xtr = None
+                if xtr is None:
+                    continue
+                for x, h, hs, cf, rt in turbulent_rows(dump, re, xtr):
+                    print(f"{naca},{re:g},{alpha:g},{x:.4f},{h:.4f},{hs:.5f},{cf:.6f},{rt:.1f}")
+        return
     print("naca,re,alpha,x,H,Hs,ReCf2,Re2CDHs,Re_theta")
     with tempfile.TemporaryDirectory() as tmp:
         for naca, re, alpha in BUBBLE_CASES if bubbles else CASES:
