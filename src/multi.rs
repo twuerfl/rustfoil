@@ -259,7 +259,9 @@ impl MultiPanelSolver {
         for (ke, e) in geometry.elements.iter().enumerate() {
             let n = e.points.len();
             let off = offsets[ke];
-            let te = te_gap_factors(e);
+            let te = te_gap_factors(e).map(|(sds, scs, dir)| {
+                (sds, scs, branch_cut_direction(&geometry.elements, ke, dir))
+            });
             for (ki, ei) in geometry.elements.iter().enumerate() {
                 let same = ki == ke;
                 for (ii, &pi) in ei.points.iter().enumerate() {
@@ -424,6 +426,55 @@ fn te_gap_factors(e: &Airfoil) -> Option<(f64, f64, (f64, f64))> {
     let (tbx, tby) = (bx / bn, by / bn);
     let (gx, gy) = ((p_up.x - p_lo.x) / gap, (p_up.y - p_lo.y) / gap);
     Some((gx * tbx + gy * tby, (gx * tby - gy * tbx).abs(), (tbx, tby)))
+}
+
+/// Direction of the branch cut of the trailing-edge gap source of element `k`. The source
+/// streamfunction jumps by the source strength across the cut, so the cut must not cross
+/// another element (whose surface streamfunction would no longer be constant): the
+/// bisector `dir` if free, otherwise the nearest direction, in 5 deg steps, whose ray from
+/// the trailing edge misses all elements.
+fn branch_cut_direction(elements: &[Airfoil], k: usize, dir: (f64, f64)) -> (f64, f64) {
+    let e = &elements[k];
+    let n = e.points.len();
+    let start = Point2D::new(
+        0.5 * (e.points[0].x + e.points[n - 1].x),
+        0.5 * (e.points[0].y + e.points[n - 1].y),
+    );
+    let reach = 1e3;
+    let hits = |d: (f64, f64)| {
+        let end = Point2D::new(start.x + reach * d.0, start.y + reach * d.1);
+        elements.iter().enumerate().any(|(ki, ei)| {
+            let m = ei.points.len();
+            // Own panels adjacent to the trailing edge touch the ray's origin
+            let range = if ki == k { 1..m - 2 } else { 0..m - 1 };
+            range
+                .into_iter()
+                .any(|j| segments_intersect(start, end, ei.points[j], ei.points[j + 1]))
+        })
+    };
+    for step in 0..=16 {
+        for sign in [1.0, -1.0] {
+            let d = rotate(
+                Point2D::new(dir.0, dir.1),
+                sign * (step as f64 * 5.0).to_radians(),
+            );
+            if !hits((d.x, d.y)) {
+                return (d.x, d.y);
+            }
+            if step == 0 {
+                break;
+            }
+        }
+    }
+    dir
+}
+
+fn segments_intersect(p1: Point2D, p2: Point2D, q1: Point2D, q2: Point2D) -> bool {
+    let cross =
+        |o: Point2D, a: Point2D, b: Point2D| (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x);
+    let (d1, d2) = (cross(q1, q2, p1), cross(q1, q2, p2));
+    let (d3, d4) = (cross(p1, p2, q1), cross(p1, p2, q2));
+    d1 * d2 < 0.0 && d3 * d4 < 0.0
 }
 
 #[cfg(test)]

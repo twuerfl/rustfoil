@@ -221,8 +221,8 @@ enum Commands {
         #[arg(long, default_value_t = 240)]
         panels: usize,
 
-        /// Angles of attack [deg]
-        #[arg(short, long, num_args = 1.., default_values_t = [0.0], allow_hyphen_values = true)]
+        /// Angles of attack [deg], comma-separated
+        #[arg(short, long, value_delimiter = ',', default_values_t = [0.0], allow_hyphen_values = true)]
         alpha: Vec<f64>,
 
         /// Mach number (Karman-Tsien correction)

@@ -84,6 +84,12 @@ cargo run --release -- point --naca SD7037 --alpha 3.0 --re 500000 --flap-deg 5.
 cargo run --release -- geometry --naca 0012 --panels 160 --flap-deg 10.0 --hinge-x 0.75 --output naca0012_flap10.dat
 ```
 
+### 5. Mehrelement-Profile (reibungsfrei)
+```bash
+cargo run --release -- multi --dat tests/data/multi/williams_a.dat --chord 1 -a 0,4,8 --cp cp.txt
+```
+Die Koordinatendatei enthält je Element eine geschlossene Kontur (Vorflügel, Hauptflügel, Spaltklappen in beliebiger Reihenfolge), getrennt durch eine Zeile `999 999` oder eine Leerzeile. Jedes Element wird in seinem eigenen Sehnensystem neu verteilt (`--panels` je Bezugstiefe, mindestens 40 je Element). Ausgegeben werden CL und CM gesamt sowie CL je Element; `--cp` schreibt `Element x y Cp` für den letzten Anstellwinkel. Bezugstiefe ist standardmäßig die gesamte x-Ausdehnung. Die Grenzschicht wird für Mehrelement-Profile noch nicht gerechnet.
+
 ---
 
 ## Nutzung als Rust-Library
@@ -142,6 +148,18 @@ cargo test --release
 | `tests/correlation_12_airfoils.rs` | 12 Referenzprofile (Nullauftriebswinkel, Anstieg, Cd-Bereiche, Re- und Klappeneinfluss) |
 | `tests/bubble_regression.rs` | 26 Ablöseblasen-Fälle gegen XFOIL 6.99 (Umschlagort, CD, CL) |
 | `tests/measured_regression.rs` | 22 Windkanal-Messreihen (siehe unten): RMS ΔCL bei gleichem α und ΔCD bei gleichem CL je Messreihe |
+| `tests/multi_element.rs` | Reibungsfreies Mehrelement-Verfahren gegen die exakte Zwei-Element-Lösung von Williams (ARC R&M 3717, 1973): CL je Element und Cp |
+
+Mehrelement-Profile (reibungsfrei, 480 Panels je Bezugstiefe) gegen die exakte konforme Abbildung von Williams (Hauptflügel + Klappe, `tests/data/multi/`):
+
+| Konfiguration | α | CL gesamt (exakt) | Hauptflügel (exakt) | Klappe (exakt) |
+| :--- | :---: | :---: | :---: | :---: |
+| A, Klappe 30° | 0° | 3,738 (3,739) | 2,910 (2,907) | 0,828 (0,830) |
+| A, Klappe 30° | 10° | 5,140 (5,140) | 4,380 (4,376) | 0,760 (0,762) |
+| B, Klappe 10° | 0° | 2,026 (2,029) | 1,691 (1,692) | 0,335 (0,337) |
+| B, Klappe 10° | 10° | 3,542 (3,545) | 3,162 (3,162) | 0,380 (0,381) |
+
+Cp an den Tabellenpunkten im Median auf 0,003 genau.
 
 Abweichung gegenüber XFOIL (Re = 10⁶, `python3 tools/compare_xfoil.py`), Standardmodus `newton`:
 
