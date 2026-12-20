@@ -18,13 +18,57 @@ pub(super) fn result(
 ) -> AeroPointResult {
     let inv = coupled.build_solution(alpha_deg, mach, sol.gamma.clone());
     let pts = &coupled.airfoil.points;
-    let s_arc = &coupled.airfoil.s;
-    let n = coupled.n_nodes;
-    let (sin_a, cos_a) = alpha_deg.to_radians().sin_cos();
+    let cd = squire_young(sol);
+    let [upper_bl, lower_bl] = surfaces(&coupled.airfoil, sol, cond.n_crit, re, alpha_deg, cd);
+    let cdf = upper_bl.cdf_surface + lower_bl.cdf_surface;
+    let cl = inv.cl;
+    AeroPointResult {
+        alpha_deg,
+        reynolds_eff: re,
+        mach_eff: mach,
+        cl,
+        cl_inviscid,
+        cd,
+        cdf,
+        cdp: cd - cdf,
+        cm: inv.cm_c4,
+        ch: inv.ch,
+        xtr_top: upper_bl.x_tr,
+        xtr_bot: lower_bl.x_tr,
+        xsep_top: upper_bl.x_sep,
+        xsep_bot: lower_bl.x_sep,
+        l_over_d: if cd > 1e-9 { cl / cd } else { 0.0 },
+        iterations: sol.iterations,
+        converged: true,
+        upper_bl,
+        lower_bl,
+        cp: inv.cp,
+        cp_x: pts.iter().map(|p| p.x).collect(),
+        cp_y: pts.iter().map(|p| p.y).collect(),
+    }
+}
 
-    // Drag from the wake end (Squire-Young), friction drag from the wall shear stress
+/// Drag (per unit length of the reference chord) from the wake end, Squire-Young.
+pub(super) fn squire_young(sol: &NewtonSolution) -> f64 {
     let w = sol.wake.last().copied().unwrap_or(sol.nodes[0]);
-    let cd = 2.0 * w.theta * w.ue.max(0.0).powf(0.5 * (w.h() + 5.0));
+    2.0 * w.theta * w.ue.max(0.0).powf(0.5 * (w.h() + 5.0))
+}
+
+/// Boundary-layer output of the upper and lower surface; `cd` (drag of the element) is
+/// split between them in proportion to their trailing-edge momentum thickness. Friction
+/// drag in units of the length scale of the coordinates.
+pub(super) fn surfaces(
+    airfoil: &Airfoil,
+    sol: &NewtonSolution,
+    n_crit: f64,
+    re: f64,
+    alpha_deg: f64,
+    cd: f64,
+) -> [SurfaceBoundaryLayer; 2] {
+    let pts = &airfoil.points;
+    let s_arc = &airfoil.s;
+    let n = pts.len();
+    let (sin_a, cos_a) = alpha_deg.to_radians().sin_cos();
     let surface = |indices: Vec<usize>, upper: bool| -> SurfaceBoundaryLayer {
         let mut stations = Vec::with_capacity(indices.len());
         let mut cdf = 0.0;
@@ -48,7 +92,7 @@ pub(super) fn result(
                 theta: nd.theta,
                 h: nd.h(),
                 cf,
-                n_amp: if turb { cond.n_crit } else { nd.s1 },
+                n_amp: if turb { n_crit } else { nd.s1 },
                 ctau: if turb { nd.s1 } else { 0.0 },
                 turbulent: turb,
                 separated: cf < 0.0,
@@ -78,34 +122,10 @@ pub(super) fn result(
             dstar_target: Vec::new(),
         }
     };
-    let upper_bl = surface((0..=sol.stag_index).rev().collect(), true);
-    let lower_bl = surface((sol.stag_index + 1..n).collect(), false);
-    let cdf = upper_bl.cdf_surface + lower_bl.cdf_surface;
-    let cl = inv.cl;
-    AeroPointResult {
-        alpha_deg,
-        reynolds_eff: re,
-        mach_eff: mach,
-        cl,
-        cl_inviscid,
-        cd,
-        cdf,
-        cdp: cd - cdf,
-        cm: inv.cm_c4,
-        ch: inv.ch,
-        xtr_top: upper_bl.x_tr,
-        xtr_bot: lower_bl.x_tr,
-        xsep_top: upper_bl.x_sep,
-        xsep_bot: lower_bl.x_sep,
-        l_over_d: if cd > 1e-9 { cl / cd } else { 0.0 },
-        iterations: sol.iterations,
-        converged: true,
-        upper_bl,
-        lower_bl,
-        cp: inv.cp,
-        cp_x: pts.iter().map(|p| p.x).collect(),
-        cp_y: pts.iter().map(|p| p.y).collect(),
-    }
+    [
+        surface((0..=sol.stag_index).rev().collect(), true),
+        surface((sol.stag_index + 1..n).collect(), false),
+    ]
 }
 
 /// Skin-friction coefficient (based on the edge velocity) of a node.

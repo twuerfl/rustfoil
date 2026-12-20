@@ -210,7 +210,8 @@ enum Commands {
         output: Option<PathBuf>,
     },
 
-    /// Inviscid analysis of a multi-element airfoil (slat, main element, slotted flaps).
+    /// Analysis of a multi-element airfoil (slat, main element, slotted flaps); inviscid, or
+    /// with boundary layers and wakes of every element if `--re` is given (experimental).
     /// The coordinate file holds one contour per element, separated by `999 999` lines
     Multi {
         /// Multi-element coordinate file
@@ -233,9 +234,29 @@ enum Commands {
         #[arg(long)]
         chord: Option<f64>,
 
+        /// Reynolds number (based on the reference chord); viscous analysis if given
+        #[arg(short, long)]
+        re: Option<f64>,
+
+        /// Critical amplification factor Ncrit
+        #[arg(long, default_value_t = 9.0)]
+        ncrit: f64,
+
+        /// Forced transition x on the upper surfaces (1.0 = free; applied to every element)
+        #[arg(long, default_value_t = 1.0)]
+        xtr_top: f64,
+
+        /// Forced transition x on the lower surfaces
+        #[arg(long, default_value_t = 1.0)]
+        xtr_bot: f64,
+
         /// Write the pressure distribution (columns element, x, y, Cp) of the last angle
         #[arg(long)]
         cp: Option<PathBuf>,
+
+        /// Write the full result of the last angle as JSON (viscous analysis)
+        #[arg(short, long)]
+        output: Option<PathBuf>,
     },
 
     /// Run validation & correlation benchmark across 12 standard reference airfoils
@@ -527,14 +548,23 @@ fn main() -> Result<()> {
             alpha,
             mach,
             chord,
+            re,
+            ncrit,
+            xtr_top,
+            xtr_bot,
             cp,
+            output,
         } => {
             let mut geo = MultiAirfoil::from_file(&dat)?;
             if let Some(c) = chord {
                 geo.ref_chord = c;
             }
             if panels > 0 {
-                geo = geo.repanel(panels)?;
+                geo = if re.is_some() {
+                    geo.repanel_for_coupling(panels)?
+                } else {
+                    geo.repanel(panels)?
+                };
             }
             let n_el = geo.elements.len();
             let solver = MultiPanelSolver::new(geo)?;
@@ -545,6 +575,70 @@ fn main() -> Result<()> {
                 solver.n_nodes(),
                 solver.geometry.ref_chord
             );
+            if let Some(re) = re {
+                let cond = OperatingConditions {
+                    reynolds: re,
+                    mach,
+                    n_crit: ncrit,
+                    xtr_upper: xtr_top,
+                    xtr_lower: xtr_bot,
+                    ..Default::default()
+                };
+                let results = solver.sweep_viscous(&alpha, &cond)?;
+                let header: String = (0..n_el)
+                    .map(|k| {
+                        format!(
+                            "  {:>7} {:>8} {:>6} {:>6}",
+                            format!("CL{k}"),
+                            format!("CD{k}"),
+                            "xtrU",
+                            "xtrL"
+                        )
+                    })
+                    .collect();
+                println!(
+                    "{:>7} {:>8} {:>8} {:>8} {:>4}{header}",
+                    "alpha", "CL", "CD", "CM", "conv"
+                );
+                for r in &results {
+                    let per: String = r
+                        .elements
+                        .iter()
+                        .map(|e| {
+                            format!(
+                                "  {:7.4} {:8.5} {:6.3} {:6.3}",
+                                e.cl, e.cd, e.xtr_top, e.xtr_bot
+                            )
+                        })
+                        .collect();
+                    println!(
+                        "{:7.2} {:8.4} {:8.5} {:8.4} {:>4}{per}",
+                        r.alpha_deg,
+                        r.cl,
+                        r.cd,
+                        r.cm,
+                        if r.converged { "y" } else { "n" }
+                    );
+                }
+                if let Some(last) = results.last() {
+                    if let Some(path) = cp {
+                        let mut out = String::from("# element x y Cp\n");
+                        for (k, e) in last.elements.iter().enumerate() {
+                            for i in 0..e.cp.len() {
+                                out.push_str(&format!(
+                                    "{k} {:.6} {:.6} {:.6}\n",
+                                    e.x[i], e.y[i], e.cp[i]
+                                ));
+                            }
+                        }
+                        fs::write(path, out)?;
+                    }
+                    if let Some(path) = output {
+                        fs::write(path, serde_json::to_string_pretty(last).unwrap_or_default())?;
+                    }
+                }
+                return Ok(());
+            }
             let header: String = (0..n_el)
                 .map(|k| format!("  {:>8}", format!("CL{k}")))
                 .collect();

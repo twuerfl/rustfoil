@@ -63,7 +63,13 @@ impl<'a> System<'a> {
 
     /// Starting solution (see `solve`).
     pub(super) fn initialize(&mut self, start: Start<'_>) {
-        let mut march = false;
+        let march = self.load_start(start);
+        self.finish_start(march);
+    }
+
+    /// First part of `initialize`: the starting states. Returns whether they come from a
+    /// local march.
+    pub(super) fn load_start(&mut self, start: Start<'_>) -> bool {
         match start {
             Start::Previous(state) if state.x.len() == self.x.len() => {
                 // Converged state of a neighbouring operating point: same unknowns, the
@@ -72,19 +78,26 @@ impl<'a> System<'a> {
                 self.regime.clone_from(&state.regime);
                 self.stag_index = state.stag_index;
                 self.update_velocity();
+                false
             }
-            Start::Previous(_) => {
+            Start::Previous(_) | Start::March => {
                 self.locate_stagnation();
                 self.forced_transition();
                 self.initial_march();
-                march = true;
+                true
             }
             Start::Hybrid(bl) => {
                 self.locate_stagnation();
                 self.forced_transition();
                 self.initial_from(bl);
+                false
             }
         }
+    }
+
+    /// Second part of `initialize`: stagnation point, forced transition, first nodes and
+    /// regimes for the loaded states.
+    pub(super) fn finish_start(&mut self, march: bool) {
         self.locate_stagnation();
         self.forced_transition();
         self.reset_first_nodes();

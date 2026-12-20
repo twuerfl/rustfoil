@@ -29,7 +29,7 @@ use faer::linalg::solvers::Solve;
 use std::f64::consts::PI;
 
 /// Wake length behind the trailing edge (chord units).
-const WAKE_LENGTH: f64 = 1.0;
+pub(crate) const WAKE_LENGTH: f64 = 1.0;
 
 const GAUSS_X: [f64; 8] = [
     -0.960_289_856_497_536,
@@ -77,7 +77,7 @@ pub(crate) struct Interaction {
 }
 
 /// Velocity `(u, v)` induced at `p` by a unit constant-strength source panel `p1 -> p2`.
-fn const_source_velocity(p: Point2D, p1: Point2D, p2: Point2D) -> (f64, f64) {
+pub(crate) fn const_source_velocity(p: Point2D, p1: Point2D, p2: Point2D) -> (f64, f64) {
     let ((u1, v1), (u2, v2)) = linear_source_velocity(p, p1, p2);
     (u1 + u2, v1 + v2)
 }
@@ -85,7 +85,11 @@ fn const_source_velocity(p: Point2D, p1: Point2D, p2: Point2D) -> (f64, f64) {
 /// Velocity induced at `p` by a linear source panel `p1 -> p2`, as coefficients of the nodal
 /// strengths `(sigma_1, sigma_2)`. Logarithms of vanishing distances are dropped; at a node
 /// shared by two panels with continuous strength these singular parts cancel.
-fn linear_source_velocity(p: Point2D, p1: Point2D, p2: Point2D) -> ((f64, f64), (f64, f64)) {
+pub(crate) fn linear_source_velocity(
+    p: Point2D,
+    p1: Point2D,
+    p2: Point2D,
+) -> ((f64, f64), (f64, f64)) {
     let (dx, dy) = (p2.x - p1.x, p2.y - p1.y);
     let len = dx.hypot(dy).max(1e-14);
     let (sx, sy) = (dx / len, dy / len);
@@ -97,7 +101,13 @@ fn linear_source_velocity(p: Point2D, p1: Point2D, p2: Point2D) -> ((f64, f64), 
     let ln1 = if r1 < 1e-10 { 0.0 } else { r1.ln() };
     let ln2 = if r2 < 1e-10 { 0.0 } else { r2.ln() };
     let j0u = ln1 - ln2;
-    let j0v = eta.atan2(x - len) - eta.atan2(x);
+    // On the panel line the normal velocity jumps by the source strength; take the
+    // principal value (mean of both sides), not the side the rounding of eta picks
+    let j0v = if eta.abs() < 1e-12 * len {
+        0.0
+    } else {
+        eta.atan2(x - len) - eta.atan2(x)
+    };
     let j1u = x * j0u - len + eta * j0v;
     let j1v = x * j0v - eta * j0u;
     let k = 1.0 / (2.0 * PI);
@@ -110,7 +120,12 @@ fn linear_source_velocity(p: Point2D, p1: Point2D, p2: Point2D) -> ((f64, f64), 
 
 /// Streamfunction coefficients `integral(shape_k phi) dxi` of a linear source panel at `p`,
 /// with the angle's branch cut along `downstream`.
-fn linear_source_psi(p: Point2D, p1: Point2D, p2: Point2D, downstream: (f64, f64)) -> (f64, f64) {
+pub(crate) fn linear_source_psi(
+    p: Point2D,
+    p1: Point2D,
+    p2: Point2D,
+    downstream: (f64, f64),
+) -> (f64, f64) {
     let len = p1.dist(p2);
     let (ux, uy) = (-downstream.0, -downstream.1);
     let (mut c1, mut c2) = (0.0, 0.0);
@@ -126,42 +141,109 @@ fn linear_source_psi(p: Point2D, p1: Point2D, p2: Point2D, downstream: (f64, f64
     (c1, c2)
 }
 
-impl PanelSolver {
-    /// Coefficients of the velocity `(u, v)` at a field point `p` induced by the contour vortex
-    /// sheet (including the vortex part of the trailing-edge gap panel), per nodal `gamma`.
-    fn vortex_velocity_coeffs(&self, p: Point2D) -> Vec<(f64, f64)> {
-        let n = self.n_nodes;
-        let pts = &self.airfoil.points;
-        let row = |q: Point2D| {
-            let mut r = vec![0.0; n];
-            for j in 0..n - 1 {
-                let (g1, g2) = vortex_panel_influence(q, pts[j], pts[j + 1], false, false);
-                r[j] += g1;
-                r[j + 1] += g2;
-            }
-            let (g1, g2) = vortex_panel_influence(q, pts[n - 1], pts[0], false, false);
-            r[n - 1] += 0.5 * self.te_sds * (g1 + g2);
-            r[0] -= 0.5 * self.te_sds * (g1 + g2);
-            r
+/// Coefficients of the velocity `(u, v)` at a field point `p` induced by the vortex sheet on
+/// the contour `pts` (including the vortex part of the trailing-edge gap panel with the
+/// tangential factor `te_sds`), per nodal `gamma`.
+pub(crate) fn vortex_velocity_coeffs(pts: &[Point2D], te_sds: f64, p: Point2D) -> Vec<(f64, f64)> {
+    let n = pts.len();
+    let row = |q: Point2D| {
+        let mut r = vec![0.0; n];
+        for j in 0..n - 1 {
+            let (g1, g2) = vortex_panel_influence(q, pts[j], pts[j + 1], false, false);
+            r[j] += g1;
+            r[j + 1] += g2;
+        }
+        let (g1, g2) = vortex_panel_influence(q, pts[n - 1], pts[0], false, false);
+        r[n - 1] += 0.5 * te_sds * (g1 + g2);
+        r[0] -= 0.5 * te_sds * (g1 + g2);
+        r
+    };
+    let h = 1e-6;
+    let (rxp, rxm) = (
+        row(Point2D::new(p.x + h, p.y)),
+        row(Point2D::new(p.x - h, p.y)),
+    );
+    let (ryp, rym) = (
+        row(Point2D::new(p.x, p.y + h)),
+        row(Point2D::new(p.x, p.y - h)),
+    );
+    // Physical streamfunction psi = -row . gamma; u = dpsi/dy, v = -dpsi/dx
+    (0..n)
+        .map(|j| {
+            (
+                -(ryp[j] - rym[j]) / (2.0 * h),
+                (rxp[j] - rxm[j]) / (2.0 * h),
+            )
+        })
+        .collect()
+}
+
+/// Wake line from `start`: first step along `dir0`, then along the velocity field
+/// `velocity` (midpoint rule); `n_wake` nodes over `length`, first spacing `ds0`,
+/// geometric stretching.
+pub(crate) fn trace_streamline(
+    start: Point2D,
+    dir0: (f64, f64),
+    ds0: f64,
+    n_wake: usize,
+    length: f64,
+    velocity: impl Fn(Point2D) -> (f64, f64),
+) -> Wake {
+    // Stretching ratio r with ds0 (r^(n_wake-1) - 1) / (r - 1) = length
+    let total = |r: f64| ds0 * (r.powi(n_wake as i32 - 1) - 1.0) / (r - 1.0);
+    let (mut lo, mut hi) = (1.0 + 1e-9, 2.0);
+    for _ in 0..80 {
+        let mid = 0.5 * (lo + hi);
+        if total(mid) > length {
+            hi = mid;
+        } else {
+            lo = mid;
+        }
+    }
+    let ratio = 0.5 * (lo + hi);
+    let unit = |(u, v): (f64, f64)| {
+        let l = u.hypot(v).max(1e-12);
+        (u / l, v / l)
+    };
+    let mut points = vec![start];
+    let mut s = vec![0.0];
+    let mut ds = ds0;
+    for k in 0..n_wake - 1 {
+        let p = points[k];
+        let d = if k == 0 {
+            dir0
+        } else {
+            let d1 = unit(velocity(p));
+            let pm = Point2D::new(p.x + 0.5 * ds * d1.0, p.y + 0.5 * ds * d1.1);
+            unit(velocity(pm))
         };
-        let h = 1e-6;
-        let (rxp, rxm) = (
-            row(Point2D::new(p.x + h, p.y)),
-            row(Point2D::new(p.x - h, p.y)),
-        );
-        let (ryp, rym) = (
-            row(Point2D::new(p.x, p.y + h)),
-            row(Point2D::new(p.x, p.y - h)),
-        );
-        // Physical streamfunction psi = -row . gamma; u = dpsi/dy, v = -dpsi/dx
-        (0..n)
-            .map(|j| {
-                (
-                    -(ryp[j] - rym[j]) / (2.0 * h),
-                    (rxp[j] - rxm[j]) / (2.0 * h),
-                )
-            })
-            .collect()
+        points.push(Point2D::new(p.x + ds * d.0, p.y + ds * d.1));
+        s.push(s[k] + ds);
+        ds *= ratio;
+    }
+    let seg = |k: usize| unit((points[k + 1].x - points[k].x, points[k + 1].y - points[k].y));
+    let tangents = (0..n_wake)
+        .map(|k| {
+            if k == 0 {
+                seg(0)
+            } else if k == n_wake - 1 {
+                seg(k - 1)
+            } else {
+                let (a, b) = (seg(k - 1), seg(k));
+                unit((a.0 + b.0, a.1 + b.1))
+            }
+        })
+        .collect();
+    Wake {
+        points,
+        s,
+        tangents,
+    }
+}
+
+impl PanelSolver {
+    fn vortex_velocity_coeffs(&self, p: Point2D) -> Vec<(f64, f64)> {
+        vortex_velocity_coeffs(&self.airfoil.points, self.te_sds, p)
     }
 
     /// Velocity at a field point for a given contour vortex distribution (no viscous sources).
@@ -188,56 +270,9 @@ impl PanelSolver {
             0.5 * (pts[0].y + pts[n - 1].y),
         );
         let ds0 = 0.5 * (self.panel_lengths[0] + self.panel_lengths[n - 2]);
-        // Stretching ratio r with ds0 (r^(n_wake-1) - 1) / (r - 1) = WAKE_LENGTH
-        let total = |r: f64| ds0 * (r.powi(n_wake as i32 - 1) - 1.0) / (r - 1.0);
-        let (mut lo, mut hi) = (1.0 + 1e-9, 2.0);
-        for _ in 0..80 {
-            let mid = 0.5 * (lo + hi);
-            if total(mid) > WAKE_LENGTH {
-                hi = mid;
-            } else {
-                lo = mid;
-            }
-        }
-        let ratio = 0.5 * (lo + hi);
-        let unit = |(u, v): (f64, f64)| {
-            let l = u.hypot(v).max(1e-12);
-            (u / l, v / l)
-        };
-        let mut points = vec![start];
-        let mut s = vec![0.0];
-        let mut ds = ds0;
-        for k in 0..n_wake - 1 {
-            let p = points[k];
-            let d = if k == 0 {
-                self.te_dir
-            } else {
-                let d1 = unit(self.field_velocity(p, alpha_deg, gamma));
-                let pm = Point2D::new(p.x + 0.5 * ds * d1.0, p.y + 0.5 * ds * d1.1);
-                unit(self.field_velocity(pm, alpha_deg, gamma))
-            };
-            points.push(Point2D::new(p.x + ds * d.0, p.y + ds * d.1));
-            s.push(s[k] + ds);
-            ds *= ratio;
-        }
-        let seg = |k: usize| unit((points[k + 1].x - points[k].x, points[k + 1].y - points[k].y));
-        let tangents = (0..n_wake)
-            .map(|k| {
-                if k == 0 {
-                    seg(0)
-                } else if k == n_wake - 1 {
-                    seg(k - 1)
-                } else {
-                    let (a, b) = (seg(k - 1), seg(k));
-                    unit((a.0 + b.0, a.1 + b.1))
-                }
-            })
-            .collect();
-        Wake {
-            points,
-            s,
-            tangents,
-        }
+        trace_streamline(start, self.te_dir, ds0, n_wake, WAKE_LENGTH, |p| {
+            self.field_velocity(p, alpha_deg, gamma)
+        })
     }
 
     /// Build the interaction matrices for `alpha_deg` with `n_wake` wake nodes.

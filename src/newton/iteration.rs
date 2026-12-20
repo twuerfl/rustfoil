@@ -9,21 +9,21 @@ use faer::Mat;
 use faer::linalg::solvers::{PartialPivLu, Solve};
 
 /// Maximum number of Newton iterations.
-const MAX_NEWTON: usize = 60;
+pub(super) const MAX_NEWTON: usize = 60;
 
 /// Largest number of iterations with the transition nodes held.
-const FREEZE_MAX: usize = 30;
+pub(super) const FREEZE_MAX: usize = 30;
 
 /// Convergence limit of the largest relative Newton update of `theta` and `m`.
-const NEWTON_TOL: f64 = 2e-6;
+pub(super) const NEWTON_TOL: f64 = 2e-6;
 
 /// Detection of period-2 cycles (relative change of the largest residual over two
 /// iterations) and the step factor applied then.
-const CYCLE_TOL: f64 = 1e-3;
-const CYCLE_DAMPING: f64 = 0.5;
+pub(super) const CYCLE_TOL: f64 = 1e-3;
+pub(super) const CYCLE_DAMPING: f64 = 0.5;
 
 /// Largest number of step halvings for a step moving a transition point to another interval.
-const TR_HALVINGS: usize = 2;
+pub(super) const TR_HALVINGS: usize = 2;
 
 /// Smallest factor by which `C_tau` may decrease in one step.
 const CTAU_CLIP: f64 = 0.1;
@@ -37,7 +37,7 @@ const DN_MAX_UP: f64 = 15.0;
 const DN_MAX_DOWN: f64 = 5.0;
 
 /// Smallest step fraction tried when halving a step that leads to unphysical states.
-const RLX_MIN: f64 = 0.02;
+pub(super) const RLX_MIN: f64 = 0.02;
 
 /// Largest relative increase of theta, delta* and C_tau per step.
 const REL_UP: f64 = 2.0;
@@ -48,7 +48,7 @@ const H_MIN_WAKE: f64 = 1.01;
 impl System<'_> {
     /// Whether all boundary-layer states (except the similarity nodes) are physical: positive
     /// thicknesses and edge velocities, shape factor above its lower limit.
-    fn states_valid(&self) -> bool {
+    pub(super) fn states_valid(&self) -> bool {
         let simi = self.similarity_nodes();
         (0..self.n)
             .map(NodeRef::Contour)
@@ -62,7 +62,7 @@ impl System<'_> {
     /// Raise the displacement thickness of nodes below the smallest admissible shape factor
     /// (below it the closures are cut off and the Newton step has no restoring direction).
     /// Returns true if a node was changed.
-    fn limit_shape_factor(&mut self) -> bool {
+    pub(super) fn limit_shape_factor(&mut self) -> bool {
         let simi = self.similarity_nodes();
         let mut changed = false;
         for i in 0..self.n {
@@ -89,7 +89,7 @@ impl System<'_> {
 
     /// Limit the decrease of `C_tau` in a step to the factor `CTAU_CLIP` at every turbulent
     /// node (`old`: unknowns before the step, `regime`: regimes before the step).
-    fn clip_ctau(&mut self, old: &[f64], regime: &[Regime]) {
+    pub(super) fn clip_ctau(&mut self, old: &[f64], regime: &[Regime]) {
         let turb = |i: usize| matches!(regime[i], Regime::Transition | Regime::Turbulent);
         let mut cols: Vec<usize> = (0..self.n).filter(|&i| turb(i)).map(|i| 3 * i).collect();
         cols.extend((0..self.nw).map(|k| self.base(NodeRef::Wake(k))));
@@ -102,7 +102,7 @@ impl System<'_> {
 
     /// Amplification exponents of laminar nodes are never negative (the amplification rate
     /// is not); steps across the steep onset of the rate can overshoot below zero.
-    fn limit_amplification(&mut self) {
+    pub(super) fn limit_amplification(&mut self) {
         for i in 0..self.n {
             if !self.is_turbulent(i) && self.x[3 * i] < 0.0 {
                 self.x[3 * i] = 0.0;
@@ -227,9 +227,7 @@ pub(crate) fn solve(
     start: Start,
     freeze: bool,
 ) -> NewtonSolution {
-    let n = solver.n_nodes;
     let mut sys = System::start(solver, alpha_deg, p, xtr, start);
-    let nw = sys.nw;
 
     let mut converged = false;
     let mut iterations = 0;
@@ -398,40 +396,54 @@ pub(crate) fn solve(
         );
     }
 
-    let sides = sys.sides();
-    let mut s_tr = [f64::INFINITY; 2];
-    for (side, (idx, xi)) in sides.iter().enumerate() {
-        if let Some(k) = idx
-            .iter()
-            .position(|&i| sys.regime[i] == Regime::Transition)
-        {
-            let (a, b) = (
-                sys.node(NodeRef::Contour(idx[k - 1])),
-                sys.node(NodeRef::Contour(idx[k])),
-            );
-            let sp = sys.span(side, xi[k - 1], xi[k]);
-            let ft = ble::transition_fraction(&a, &b, sp, &sys.p, true);
-            s_tr[side] = xi[k - 1] + ft * (xi[k] - xi[k - 1]);
+    sys.solution(alpha_deg, converged, iterations)
+}
+
+impl System<'_> {
+    /// Solution (boundary-layer states, transition points, state for continuation) of the
+    /// current iterate.
+    pub(super) fn solution(
+        &self,
+        alpha_deg: f64,
+        converged: bool,
+        iterations: usize,
+    ) -> NewtonSolution {
+        let (n, nw) = (self.n, self.nw);
+        let sides = self.sides();
+        let mut s_tr = [f64::INFINITY; 2];
+        for (side, (idx, xi)) in sides.iter().enumerate() {
+            if let Some(k) = idx
+                .iter()
+                .position(|&i| self.regime[i] == Regime::Transition)
+            {
+                let (a, b) = (
+                    self.node(NodeRef::Contour(idx[k - 1])),
+                    self.node(NodeRef::Contour(idx[k])),
+                );
+                let sp = self.span(side, xi[k - 1], xi[k]);
+                let ft = ble::transition_fraction(&a, &b, sp, &self.p, true);
+                s_tr[side] = xi[k - 1] + ft * (xi[k] - xi[k - 1]);
+            }
         }
-    }
-    let nodes = (0..n).map(|i| sys.node(NodeRef::Contour(i))).collect();
-    let turbulent = (0..n).map(|i| sys.is_turbulent(i)).collect();
-    let wake = (0..nw).map(|k| sys.node(NodeRef::Wake(k))).collect();
-    NewtonSolution {
-        gamma: sys.gamma,
-        nodes,
-        turbulent,
-        wake,
-        stag_index: sys.stag_index,
-        stag_s: sys.stag_s,
-        s_tr,
-        converged,
-        iterations,
-        state: NewtonState {
-            alpha: alpha_deg,
-            x: sys.x.clone(),
-            regime: sys.regime.clone(),
-            stag_index: sys.stag_index,
-        },
+        let nodes = (0..n).map(|i| self.node(NodeRef::Contour(i))).collect();
+        let turbulent = (0..n).map(|i| self.is_turbulent(i)).collect();
+        let wake = (0..nw).map(|k| self.node(NodeRef::Wake(k))).collect();
+        NewtonSolution {
+            gamma: self.gamma.clone(),
+            nodes,
+            turbulent,
+            wake,
+            stag_index: self.stag_index,
+            stag_s: self.stag_s,
+            s_tr,
+            converged,
+            iterations,
+            state: NewtonState {
+                alpha: alpha_deg,
+                x: self.x.clone(),
+                regime: self.regime.clone(),
+                stag_index: self.stag_index,
+            },
+        }
     }
 }

@@ -22,4 +22,9 @@
 
 - Die Katalogprofile außer NACA (E387, SD7037, Clark Y, FX 63-137, S809, RAE 2822, AG24) sind parametrische Näherungen; für genaue Ergebnisse die Originalkoordinaten als `.dat` laden.
 - Keine Transsonik (nur Karman-Tsien).
-- Mehrelement-Profile bisher nur reibungsfrei.
+
+## Mehrelement-Profile
+
+- Die viskose Rechnung ist experimentell und noch nicht gegen Messungen validiert. Getestet: weit entfernte Elemente stimmen mit der Einzelprofilrechnung überein (CL < 1 %, CD < 5 %), ein Tandem aus zwei NACA 2412 (zweites Element 0,5c hinter und 0,3c über der Hinterkante des ersten) konvergiert bei 160 Panels je Bezugstiefe für α = 0…8°; bei 240 Panels nur für α = 4…8°, bei 320 Panels nicht (geprüft bei α = 4°).
+- Spaltklappen konvergieren bisher nicht: der Nachlauf des Hauptflügels läuft dicht über die Grenzschicht der Klappe, und konfluente Grenzschichten (Zusammenwachsen von Nachlauf und Grenzschicht) sind nicht modelliert.
+- Keine Rückfalllösung: nicht konvergierte Punkte liefern `NaN`.

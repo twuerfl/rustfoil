@@ -28,6 +28,7 @@
 mod assembly;
 mod cascade;
 mod iteration;
+mod multi;
 mod result;
 mod stagnation;
 mod start;
@@ -37,6 +38,7 @@ mod transition;
 
 pub(crate) use cascade::{solve_viscous, sweep_alpha};
 use iteration::solve;
+pub(crate) use multi::multi_point;
 
 use crate::airfoil::Airfoil;
 use crate::bl_equations::{self as ble, Node, Params, Regime, Span};
@@ -93,6 +95,8 @@ pub(crate) enum Start<'b> {
     Hybrid([&'b SurfaceBoundaryLayer; 2]),
     /// Converged state of a neighbouring operating point.
     Previous(&'b NewtonState),
+    /// Local march with the inviscid edge velocity.
+    March,
 }
 
 /// Coupled boundary-layer system of one element (the whole airfoil for a single element).

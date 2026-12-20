@@ -11,7 +11,7 @@ Licensed under **MIT OR Apache-2.0** (`LICENSE-MIT` / `LICENSE-APACHE`).
 - **Simultane Newton-Kopplung** von Grenzschicht und Potentialströmung wie in XFOIL (Standard), alternativ Verdrängungskörper-Kopplung
 - **Klappen** mit glatter Spaltabrundung und Scharniermoment $C_h$
 - **Polaren** Typ 1/2/3, Export als XFOIL-Tabelle, CSV oder JSON
-- **Mehrelement-Profile** (Vorflügel, Spaltklappen), bisher reibungsfrei
+- **Mehrelement-Profile** (Vorflügel, Spaltklappen), reibungsfrei; mit Grenzschicht je Element experimentell
 
 Validiert gegen XFOIL und gegen Windkanalmessungen (NASA, UIUC) — siehe [Verifikation](docs/validation.md).
 
