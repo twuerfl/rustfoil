@@ -6,6 +6,9 @@
 //! elements together with the same step control as for a single element. Wakes do not
 //! merge with the boundary layers of downstream elements (no confluent layers).
 
+use super::cascade::{
+    CTAU_TR_WEAK, HOMOTOPY_STEPS, RE_CONT_FACTOR, RE_CONT_MIN, homotopy_params, re_continuation,
+};
 use super::iteration::{
     CYCLE_DAMPING, CYCLE_TOL, FREEZE_MAX, MAX_NEWTON, NEWTON_TOL, RLX_MIN, TR_HALVINGS,
 };
@@ -490,7 +493,69 @@ fn solve_point(
         })
 }
 
-/// Viscous operating point of a multi-element airfoil (see `solve_point`). Returns the
+/// `solve_point` with the parameters at homotopy end (`homotopy_params` with `t = 1`); if
+/// that fails, from the solution at `t = 0` (no laminar-separation amplification, mild
+/// transition shear stress) in the steps `HOMOTOPY_STEPS`, as for a single element.
+#[allow(clippy::too_many_arguments)]
+fn solve_homotopy(
+    solver: &MultiPanelSolver,
+    alpha: f64,
+    re: f64,
+    n_crit: f64,
+    ctau_scale: f64,
+    xtr: [f64; 2],
+    prev: Option<&MultiNewtonState>,
+) -> Option<MultiNewtonSolution> {
+    let p = |t: f64| homotopy_params(re, n_crit, t, ctau_scale);
+    solve_point(solver, alpha, p(1.0), xtr, prev).or_else(|| {
+        let mut sol = solve_point(solver, alpha, p(0.0), xtr, prev)?;
+        for &t in HOMOTOPY_STEPS.iter() {
+            sol = run(solver, alpha, p(t), xtr, MultiStart::Previous(&sol.state))?;
+        }
+        Some(sol)
+    })
+}
+
+/// Fallback cascade of a multi-element operating point, as for a single element (see
+/// `cascade::point`): the actual parameters with the homotopy in the transition parameters
+/// (`solve_homotopy`), below `RE_CONT_MIN` the continuation from a larger Reynolds number,
+/// at last a weaker shear stress at transition (`CTAU_TR_WEAK`). Unlike a single element
+/// there is no displacement-body result to fall back to.
+fn solve_cascade(
+    solver: &MultiPanelSolver,
+    alpha: f64,
+    cond: &OperatingConditions,
+    prev: Option<&MultiNewtonState>,
+) -> Option<MultiNewtonSolution> {
+    let (re, n_crit) = (cond.reynolds, cond.n_crit);
+    let xtr = [cond.xtr_upper, cond.xtr_lower];
+    let homotopy = |re: f64, ctau_scale: f64, prev: Option<&MultiNewtonState>| {
+        solve_homotopy(solver, alpha, re, n_crit, ctau_scale, xtr, prev)
+    };
+    homotopy(re, 1.0, prev)
+        .or_else(|| {
+            if re >= RE_CONT_MIN {
+                return None;
+            }
+            let re_hi = (RE_CONT_FACTOR * re).max(RE_CONT_MIN);
+            let anchor = homotopy(re_hi, 1.0, None)?;
+            // Every step starts from the state at the larger Reynolds number (same incidence)
+            let step = |r: f64, st: &MultiNewtonState| {
+                let p = homotopy_params(r, n_crit, 1.0, 1.0);
+                run(solver, alpha, p, xtr, MultiStart::Previous(st))
+            };
+            re_continuation(
+                &step,
+                |s: MultiNewtonSolution| s.state,
+                anchor.state,
+                re_hi,
+                re,
+            )
+        })
+        .or_else(|| homotopy(re, CTAU_TR_WEAK, prev))
+}
+
+/// Viscous operating point of a multi-element airfoil (see `solve_cascade`). Returns the
 /// result (`converged` false and the last iterate if nothing converged) and the state for
 /// the next point.
 pub(crate) fn multi_point(
@@ -499,9 +564,7 @@ pub(crate) fn multi_point(
     cond: &OperatingConditions,
     prev: Option<&MultiNewtonState>,
 ) -> (MultiViscousResult, Option<MultiNewtonState>) {
-    let p = Params::new(cond.reynolds, cond.n_crit);
-    let xtr = [cond.xtr_upper, cond.xtr_lower];
-    let sol = solve_point(solver, alpha_deg, p, xtr, prev);
+    let sol = solve_cascade(solver, alpha_deg, cond, prev);
     match sol {
         Some(sol) => {
             let state = sol.state.clone();
@@ -514,6 +577,8 @@ pub(crate) fn multi_point(
             // The last iterate of a failed solve may be far off: no coefficients, only the
             // boundary layers for diagnosis
             let start = prev.map_or(MultiStart::March, MultiStart::Previous);
+            let p = Params::new(cond.reynolds, cond.n_crit);
+            let xtr = [cond.xtr_upper, cond.xtr_lower];
             let sol = solve_multi(solver, alpha_deg, p, xtr, start, false);
             let mut res = multi_result(solver, alpha_deg, cond, &sol);
             for c in [&mut res.cl, &mut res.cd, &mut res.cdf, &mut res.cm] {

@@ -303,6 +303,38 @@ Hinterkantenwerte (Massenerhaltung).
     Eine Finite-Differenzen-Prüfung der Jacobi-Matrix im Mehrelement-Fall zeigte keinen
     Fehler in den Kopplungsableitungen (Abweichung ≈ 2 % bei ε = 10⁻⁶).
 
+  Nachtrag 8 (Mehrelement, Tandem netzunabhängig):
+  - Tandem aus zwei NACA 2412, Re 10⁶, α = 0…8°. Vorher: 240 Panels α = 0, 2° `NaN`,
+    320 Panels alle `NaN`. Die Ursache am Startmarsch (Nachtrag 7) war unabhängig davon
+    gefunden worden: Der Marsch mit reibungsfreier Geschwindigkeit ergab am Hinterkantenknoten
+    einen Sprung in θ, der Quellsprung eine Geschwindigkeitsspitze (u_e 2,0 statt 0,8 bei
+    320 Panels, 1,6 bei 160); dasselbe zeigt das Einzelprofil mit Marschstart (NACA 2412, 0°:
+    160 Panels konvergiert, 240 und 320 nicht). Ein verschachtelter Start aus der Lösung mit
+    halber Panelzahl half, ist nach Nachtrag 7 aber überflüssig und wieder entfernt.
+  - α-Fortsetzung: Mit den Zuständen des Nachbarwinkels an denselben Knoten lagen die
+    dünnen Schichten des alten Staupunkts (hinteres Element, Staupunkt 2 Knoten weiter) in
+    schneller Strömung, H < 1, Schritt 0,000. Jetzt wird der Staupunkt mit den neuen
+    Geschwindigkeiten bestimmt und die Grenzschicht jeder Seite linear zwischen Staupunkt und
+    Hinterkante gedehnt (Laminar- und Turbulenzbereich getrennt interpoliert, Umschlag an
+    gleicher relativer Stelle).
+  - Langsame Konvergenz: Jeder Schritt, der einen Umschlag in ein anderes Intervall schob,
+    wurde bis zu zweimal halbiert. Wandert der Umschlag zu seinem Intervall, bleibt er beim
+    halben Schritt liegen; das Residuum fällt genau auf die Hälfte je Iteration (α = 2°,
+    160 Panels: 109 Iterationen, je 5–6 pro Knoten). Die Linearisierung des Umschlagorts war nicht
+    schuld (die Jacobi-Matrix entsteht aus Finiten Differenzen der Intervallresiduen, der
+    Umschlaganteil im Intervall ist darin enthalten). Jetzt wird nur gekürzt, wenn ein Umschlag
+    seine letzte Bewegung umkehrt (Hin und Her) oder den Hinterkantenknoten erreicht bzw.
+    verlässt (Nachlaufbeginn ändert sich sprunghaft; 320 Panels, α = 4°: Sprung des Umschlags
+    an die Hinterkante, sonst Residuum 10). Geprüft und verworfen: auch Sprünge über mehrere
+    Intervalle kürzen (wieder Halbierung je Iteration), Sprünge erst beim zweiten Mal
+    zulassen (mehr Iterationen, zwei Punkte mehr in der Rückfallstufe).
+  - Ergebnis (Iterationen des letzten Laufs je α = 0, 2, 4, 6, 8°): 160 Panels 10/24/40/17/14,
+    240 Panels 12/30/24/15/33 (8° mit festgehaltenem Umschlag), 320 Panels 37/21/32/14/11.
+    CL: 0,4043/0,8294/1,2753/1,7107/2,0569 (160) gegen 0,4044/0,8294/1,2751/1,7110/2,0578
+    (320).
+  - Rückfallkaskade wie beim Einzelprofil, gemeinsamer Code. Spaltklappe 25°, 240 Panels:
+    α = 4° konvergiert damit (CL 2,07), α = 0° nicht.
+
   Im Bereich anliegender Strömung ist Newton genauer, bei hohen Anstellwinkeln schlechter
   (zu frühe Ablösung, nicht konvergierte Punkte), deshalb bleibt der bisherige Löser
   Standard. Offen: hohe Anstellwinkel; nicht konvergierte Punkte bei negativen Winkeln

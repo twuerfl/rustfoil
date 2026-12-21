@@ -1154,6 +1154,48 @@ mod tests {
         }
     }
 
+    /// The tandem of `viscous_tandem_converges_below_inviscid_lift` converges for 160, 240 and
+    /// 320 panels with a bounded number of iterations (of the last solve), and the lift
+    /// agrees within 1 %. Before the trailing-edge fix of the starting march only 160 panels
+    /// converged; continuation steps then left thin layers of the old stagnation point in the
+    /// fast flow, and halving every transition move cut the convergence rate to one half.
+    #[test]
+    fn viscous_tandem_independent_of_paneling() {
+        let a = naca("2412", 200);
+        let b = transform(&a, 1.0, 0.0, 1.5, 0.3);
+        let mut geo = MultiAirfoil::from_contours("tandem", vec![a, b]).unwrap();
+        geo.ref_chord = 1.0;
+        let cond = OperatingConditions {
+            reynolds: 1e6,
+            ..Default::default()
+        };
+        let alphas = [0.0, 2.0, 4.0, 6.0, 8.0];
+        let sweeps: Vec<Vec<MultiViscousResult>> = [160, 240, 320]
+            .into_iter()
+            .map(|n| {
+                let solver = MultiPanelSolver::new(geo.repanel_for_coupling(n).unwrap()).unwrap();
+                solver.sweep_viscous(&alphas, &cond).unwrap()
+            })
+            .collect();
+        for (k, &al) in alphas.iter().enumerate() {
+            let cl0 = sweeps[0][k].cl;
+            for (res, n) in sweeps.iter().zip([160, 240, 320]) {
+                let r = &res[k];
+                assert!(r.converged, "{n} panels, alpha {al}");
+                assert!(
+                    r.iterations <= 80,
+                    "{n} panels, alpha {al}: {} it",
+                    r.iterations
+                );
+                assert!(
+                    (r.cl / cl0 - 1.0).abs() < 0.01,
+                    "{n} panels, alpha {al}: CL {} vs {cl0}",
+                    r.cl
+                );
+            }
+        }
+    }
+
     /// Slotted flap (NACA 2412 + NACA 0012 flap, 0.3c, 10 deg, leading edge below the
     /// main trailing edge): the starting march must not separate the layers over the last
     /// panel at the main-element trailing edge (it induced reversed flow there and the

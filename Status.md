@@ -1,13 +1,13 @@
 # Projektstatus
 
-Stand: 20.12.2026, Commit nach `1b974dc`.
+Stand: 21.12.2026.
 
 ## Erreicht
 
 - **Einzelprofil, Newton-Kopplung (Standard)**: Grenzschicht, Nachlauf und Potentialströmung simultan gekoppelt; Rückfallkaskade (α-Fortsetzung, Re-Fortsetzung unter 10⁶, `hybrid`-Start, Nullanker). Gegen XFOIL bei Re = 10⁶ RMS ΔCL 0,005–0,007 und ΔCD 0,9–2,2 % (|α| ≤ 8°); gegen 21 Windkanal-Messreihen gleich gut wie XFOIL (RMS ΔCL 0,095 / ΔCD 14,2 % gegen 0,089 / 14,8 %).
 - **Klappen** mit glatter Spaltabrundung und Scharniermoment; Ablöseblasen am Klappenknick.
 - **Mehrelement-Profile, reibungsfrei**: eine Wirbelbelegung je Element mit Kutta-Bedingung und Ψ_k; Schnittlinien der Quellen drehen sich von anderen Elementen weg. Gegen die exakte Lösung von Williams (ARC R&M 3717): CL gesamt ≤ 0,15 %, je Element ≤ 0,7 %, Cp im Median 0,003.
-- **Mehrelement-Profile, viskos (experimentell)**: gemeinsames Newton-System über alle Elemente und Nachläufe (keine Zusammenführung von Nachläufen und Grenzschichten). Weit entfernte Elemente stimmen mit dem Einzelprofil überein; ein Tandem aus zwei NACA 2412 konvergiert bei 160 Panels für α = 0…8°.
+- **Mehrelement-Profile, viskos (experimentell)**: gemeinsames Newton-System über alle Elemente und Nachläufe (keine Zusammenführung von Nachläufen und Grenzschichten). Weit entfernte Elemente stimmen mit dem Einzelprofil überein; ein Tandem aus zwei NACA 2412 konvergiert bei 160, 240 und 320 Panels für α = 0…8° (CL netzunabhängig auf 0,03 %). Rückfallkaskade wie beim Einzelprofil (Homotopie in den Umschlagparametern, Re-Fortsetzung unter 10⁶, schwächere Umschlag-Schubspannung), aber ohne Verdrängungskörper-Ergebnis als letzte Stufe.
 - **Akzeptanzkriterien** erfüllt und als Tests hinterlegt: scharfe gegen offene Hinterkante (Cl 1 %), GA(W)-1/GU25/NLF(1)-0215F mit 160 und 240 Panels (3 %), viskoser Auftriebsverlust nie negativ.
 - Dokumentation in `README.md` und `docs/` (Verfahren, CLI, Verifikation, Grenzen, Newton-Kopplung, Hilfsskripte); CI auf Linux und Windows.
 
@@ -16,9 +16,9 @@ Stand: 20.12.2026, Commit nach `1b974dc`.
 ### Mehrelement viskos
 
 1. **Spaltklappen** (NACA 2412 + 0012-Klappe): 5…20° Klappe konvergieren jetzt (α = −4…12°, 240 und 320 Panels). Ursache war die Startlösung, nicht der Nachlauf: der Startmarsch folgte dem reibungsfreien Geschwindigkeitsabfall am letzten Panel vor der Hinterkante und kehrte am Nachbarknoten die Strömung um (Details in [Newton-Kopplung](docs/newton_coupling.md), Nachtrag 7). Der Nachlauf schneidet die Klappe nicht (kleinster Abstand = Spalt). Dieselbe Änderung lässt auch das Tandem bei 240 und 320 Panels für α = 0, 4, 8° konvergieren. **Offen:** 25° Klappe konvergiert nicht (Klappennase reibungsfrei Cp ≈ −15…−18, Strömungsabriss jenseits dessen, was Newton beim Einzelprofil schafft); bei 20° zwei Lösungsäste (Klappe abgelöst / anliegend); langfristig konfluente Grenzschichten.
-2. **Netzabhängige Konvergenz** beim Tandem: 240 Panels nur α = 4…8°, 320 Panels nicht (bei 320 Panels springt der Staupunkt des vorderen Elements in einer Rückfallstufe auf die Oberseite). Robustheit wie beim Einzelprofil fehlt noch: `hybrid`-ähnlicher Start, Re-Fortsetzung, Nullanker je Element.
-3. **Langsame Konvergenz**, wenn der Umschlagpunkt knotenweise wandert (Tandem: 44 Iterationen, Residuum halbiert sich je Iteration). Zu prüfen: Linearisierung des Umschlagorts im Mehrelement-Fall.
-4. Kein Rückfall für nicht konvergierte Punkte (Beiwerte `NaN`).
+2. ~~Netzabhängige Konvergenz beim Tandem~~ (erledigt): Ursache war die Startlösung am Hinterkantenknoten (Punkt 1). Zusätzlich verschiebt die α-Fortsetzung die Grenzschichten jetzt mit dem Staupunkt (sonst lagen die dünnen Schichten des alten Staupunkts in schneller Strömung, H weit unter der Grenze, Schritt fast null). Tandem α = 0…8°: konvergiert bei 160/240/320 Panels, CL gleich auf 0,03 %, 10–62 Iterationen je Punkt (Test `viscous_tandem_independent_of_paneling`). Bei 240 Panels braucht α = 8° noch die Stufe mit festgehaltenem Umschlag (Umschlag auf der Unterseite des hinteren Elements erreicht die Hinterkante).
+3. ~~Langsame Konvergenz~~ (erledigt): Die Linearisierung war nicht schuld. Jeder Schritt, der den Umschlag in ein anderes Intervall schob, wurde halbiert; der halbe Schritt ließ den Umschlag liegen, der nächste volle Schritt wollte wieder springen, das Residuum fiel genau auf die Hälfte je Iteration. Jetzt wird nur noch gekürzt, wenn der Umschlag die letzte Bewegung umkehrt oder den Hinterkantenknoten erreicht bzw. verlässt. Tandem 160 Panels, α = 2°: 109 → 24 Iterationen.
+4. ~~Kein Rückfall~~ (erledigt): Rückfallkaskade wie beim Einzelprofil, gemeinsamer Code (`homotopy_params`, `re_continuation`). Ein Verdrängungskörper-Ergebnis für Mehrelement-Profile gibt es nicht; was auch die Kaskade nicht schafft, bleibt `NaN`. Beispiele: Spaltklappe 25° bei α = 4° konvergiert jetzt (CL 2,07), α = 0° nicht; Tandem bei Re = 10⁵: α = 4…12° konvergieren, 0° und 16° nicht (Re-Fortsetzung bleibt bei Re ≈ 1,2·10⁵ stehen).
 5. Nur Polarentyp 1; Umschlag `xtr_*` gilt für alle Elemente gleich (in x, nicht je Element in Sehnenkoordinaten).
 
 ### Validierung Mehrelement gegen Messungen

@@ -16,14 +16,14 @@ use std::cell::{Cell, OnceCell};
 /// transition shear stress at one; all are then moved to their actual values in the steps
 /// `HOMOTOPY_STEPS` of the homotopy parameter.
 const H_TR_HOMOTOPY_START: f64 = 6.0;
-const HOMOTOPY_STEPS: [f64; 2] = [0.5, 1.0];
+pub(super) const HOMOTOPY_STEPS: [f64; 2] = [0.5, 1.0];
 
 /// Factor on the transition shear stress (relative to the actual one) of the last stage of
 /// the cascade. Short leading-edge bubbles of very high shape factor (NLF(1)-0215F at
 /// Re 8e6, alpha <= -3.5 deg: H up to 8 within a few panels) leave no solution: the Newton
 /// step wants a shape factor below its lower limit behind reattachment, as the shear stress
 /// of the correlation is too strong there (XFOIL: H = 3.5 at the first turbulent node).
-const CTAU_TR_WEAK: f64 = 0.5;
+pub(super) const CTAU_TR_WEAK: f64 = 0.5;
 
 /// Smallest incidence step [deg] of the continuation between operating points.
 const CONT_STEP_MIN: f64 = 0.25;
@@ -108,18 +108,11 @@ fn point(
     let (re, mach) = hybrid
         .get()
         .map_or((cond.reynolds, cond.mach), |s| (s.reynolds_eff, s.mach_eff));
-    let target = Params::new(re, cond.n_crit);
     let ctau_scale = Cell::new(1.0);
     // Homotopy parameter t in [0, 1]: shear stress at transition and amplification in
     // separated flow between their homotopy start and their actual values
     let attempt_re = |re: f64, alpha: f64, s: Start, t: f64, freeze: bool| {
-        let h0 = H_TR_HOMOTOPY_START.min(target.h_tr_max);
-        let p = Params {
-            h_tr_max: h0 + t * (target.h_tr_max - h0),
-            af_sep: t * target.af_sep,
-            ctau_tr_factor: 1.0 + t * (ctau_scale.get() * target.ctau_tr_factor - 1.0),
-            ..Params::new(re, cond.n_crit)
-        };
+        let p = homotopy_params(re, cond.n_crit, t, ctau_scale.get());
         let sol = solve(
             coupled,
             alpha,
@@ -191,7 +184,13 @@ fn point(
                 alpha_deg,
                 Start::Hybrid([&hi.upper_bl, &hi.lower_bl]),
             )?;
-            re_continuation(&run_re, anchor.state, re_hi, re, alpha_deg)
+            re_continuation(
+                &|re, st: &NewtonState| run_re(re, alpha_deg, Start::Previous(st)),
+                |sol: NewtonSolution| sol.state,
+                anchor.state,
+                re_hi,
+                re,
+            )
         })
         .or_else(|| {
             // Last resort: a weaker shear stress at transition
@@ -222,25 +221,28 @@ fn point(
 /// `RE_CONT_MIN`), then the Reynolds number is lowered in steps of
 /// `RE_CONT_STEP` (geometric); a failing step is halved (in the logarithm) down to
 /// `RE_CONT_STEP_MIN`.
-const RE_CONT_FACTOR: f64 = 4.0;
-const RE_CONT_MIN: f64 = 1e6;
+pub(super) const RE_CONT_FACTOR: f64 = 4.0;
+pub(super) const RE_CONT_MIN: f64 = 1e6;
 const RE_CONT_STEP: f64 = 0.7;
 const RE_CONT_STEP_MIN: f64 = 0.95;
 
-fn re_continuation(
-    run_re: &impl Fn(f64, f64, Start) -> Option<NewtonSolution>,
-    mut state: NewtonState,
+/// Reynolds-number continuation from the converged `state` at `re` down to `re_target`
+/// (`run_re`: solution at a Reynolds number from a neighbouring state, `state_of`: its state;
+/// shared by single- and multi-element solutions).
+pub(super) fn re_continuation<S, R>(
+    run_re: &impl Fn(f64, &S) -> Option<R>,
+    state_of: impl Fn(R) -> S,
+    mut state: S,
     mut re: f64,
     re_target: f64,
-    alpha: f64,
-) -> Option<NewtonSolution> {
+) -> Option<R> {
     let mut step = RE_CONT_STEP;
     loop {
         let next = (re * step).max(re_target);
-        match run_re(next, alpha, Start::Previous(&state)) {
+        match run_re(next, &state) {
             Some(sol) if next <= re_target => return Some(sol),
             Some(sol) => {
-                state = sol.state;
+                state = state_of(sol);
                 re = next;
                 step = (step * step).max(RE_CONT_STEP);
             }
@@ -251,6 +253,20 @@ fn re_continuation(
                 }
             }
         }
+    }
+}
+
+/// Parameters at homotopy parameter `t` in [0, 1] (see `H_TR_HOMOTOPY_START`) for the
+/// Reynolds number `re`, with the factor `ctau_scale` on the transition shear stress (see
+/// `CTAU_TR_WEAK`); `t = 1` and `ctau_scale = 1` give the actual parameters.
+pub(super) fn homotopy_params(re: f64, n_crit: f64, t: f64, ctau_scale: f64) -> Params {
+    let target = Params::new(re, n_crit);
+    let h0 = H_TR_HOMOTOPY_START.min(target.h_tr_max);
+    Params {
+        h_tr_max: h0 + t * (target.h_tr_max - h0),
+        af_sep: t * target.af_sep,
+        ctau_tr_factor: 1.0 + t * (ctau_scale * target.ctau_tr_factor - 1.0),
+        ..target
     }
 }
 
