@@ -31,6 +31,9 @@ pub(crate) struct MultiNewtonState {
 
 pub(crate) struct MultiNewtonSolution {
     pub elements: Vec<NewtonSolution>,
+    /// Contour and wake arc lengths of every element (for a nested start from this solution).
+    contour_s: Vec<Vec<f64>>,
+    wake_s: Vec<Vec<f64>>,
     pub converged: bool,
     pub iterations: usize,
     pub state: MultiNewtonState,
@@ -57,14 +60,40 @@ fn transition_nodes(s: &System) -> Vec<usize> {
         .collect()
 }
 
-/// Solve the coupled problem of all elements at `alpha_deg`, starting from `prev` (state of
-/// a neighbouring point) or from a local march with the inviscid edge velocities.
+/// Starting solution of the multi-element Newton iteration.
+#[derive(Clone, Copy)]
+pub(crate) enum MultiStart<'a> {
+    /// Local march with the inviscid edge velocities.
+    March,
+    /// Converged state of a neighbouring operating point.
+    Previous(&'a MultiNewtonState),
+    /// Converged solution on a coarser paneling (nested start).
+    Coarse(&'a MultiNewtonSolution),
+}
+
+impl<'a> MultiStart<'a> {
+    /// Starting solution of element `k`.
+    fn element(self, k: usize) -> Start<'a> {
+        match self {
+            MultiStart::March => Start::March,
+            MultiStart::Previous(st) => Start::Previous(&st.elements[k]),
+            MultiStart::Coarse(c) => Start::Coarse(Coarse {
+                s: &c.contour_s[k],
+                wake_s: &c.wake_s[k],
+                sol: &c.elements[k],
+            }),
+        }
+    }
+}
+
+/// Solve the coupled problem of all elements at `alpha_deg` from the starting solution
+/// `start`.
 pub(crate) fn solve_multi(
     solver: &MultiPanelSolver,
     alpha_deg: f64,
     p: Params,
     xtr: [f64; 2],
-    prev: Option<&MultiNewtonState>,
+    start: MultiStart<'_>,
     freeze: bool,
 ) -> MultiNewtonSolution {
     let els = &solver.geometry.elements;
@@ -85,10 +114,7 @@ pub(crate) fn solve_multi(
     let march: Vec<bool> = systems
         .iter_mut()
         .enumerate()
-        .map(|(k, s)| {
-            let start = prev.map_or(Start::March, |st| Start::Previous(&st.elements[k]));
-            s.load_start(start)
-        })
+        .map(|(k, s)| s.load_start(start.element(k)))
         .collect();
     sync(&mut systems);
     for (s, m) in systems.iter_mut().zip(march) {
@@ -303,6 +329,8 @@ pub(crate) fn solve_multi(
     };
     MultiNewtonSolution {
         elements,
+        contour_s: systems.iter().map(|s| s.airfoil.s.clone()).collect(),
+        wake_s: systems.iter().map(|s| s.inter.wake.s.clone()).collect(),
         converged,
         iterations,
         state,
@@ -315,12 +343,44 @@ fn run(
     alpha: f64,
     p: Params,
     xtr: [f64; 2],
-    prev: Option<&MultiNewtonState>,
+    start: MultiStart<'_>,
 ) -> Option<MultiNewtonSolution> {
     [false, true]
         .into_iter()
-        .map(|f| solve_multi(solver, alpha, p, xtr, prev, f))
+        .map(|f| solve_multi(solver, alpha, p, xtr, start, f))
         .find(|s| s.converged)
+}
+
+/// Panels per reference chord up to which a point without a neighbouring state starts from
+/// the local march; finer panelings start from the converged solution on the paneling with
+/// half the panels (at least this many), recursively (nested start). The march starts from
+/// the inviscid edge velocity, whose dip towards the trailing edge is resolved the sharper
+/// the finer the paneling: the momentum thickness then jumps within the last panels and the
+/// mass-defect gradient induces a velocity spike at the trailing edge that the Newton
+/// iteration does not recover from. At 160 panels the march start converges for the cases
+/// of the test suite.
+const NESTED_MIN_PANELS: usize = 160;
+
+/// Solution without a neighbouring state: nested start on fine panelings (see
+/// `NESTED_MIN_PANELS`), else (or if that fails) the local march.
+fn fresh(
+    solver: &MultiPanelSolver,
+    alpha: f64,
+    p: Params,
+    xtr: [f64; 2],
+) -> Option<MultiNewtonSolution> {
+    let panels = solver.panels_per_chord();
+    let nested = || {
+        if panels <= NESTED_MIN_PANELS {
+            return None;
+        }
+        let coarse = solver
+            .repaneled_for_coupling((panels / 2).max(NESTED_MIN_PANELS))
+            .ok()?;
+        let c = solve_point(&coarse, alpha, p, xtr, None)?;
+        run(solver, alpha, p, xtr, MultiStart::Coarse(&c))
+    };
+    nested().or_else(|| run(solver, alpha, p, xtr, MultiStart::March))
 }
 
 /// Smallest incidence step [deg] of the continuation between operating points.
@@ -335,7 +395,7 @@ fn continuation(
     state: &MultiNewtonState,
     alpha: f64,
 ) -> Option<MultiNewtonSolution> {
-    if let Some(sol) = run(solver, alpha, p, xtr, Some(state)) {
+    if let Some(sol) = run(solver, alpha, p, xtr, MultiStart::Previous(state)) {
         return Some(sol);
     }
     if (alpha - state.alpha).abs() <= CONT_STEP_MIN {
@@ -345,10 +405,29 @@ fn continuation(
     continuation(solver, p, xtr, &mid.state, alpha)
 }
 
-/// Viscous operating point of a multi-element airfoil: from `prev` by continuation if
-/// given, else from a local march; if that fails, by continuation from zero incidence.
-/// Returns the result (`converged` false and the last iterate if nothing converged) and
-/// the state for the next point.
+/// Converged solution at `alpha`: from `prev` by continuation if given, else without a
+/// neighbouring state (`fresh`); if that fails, by continuation from zero incidence.
+fn solve_point(
+    solver: &MultiPanelSolver,
+    alpha: f64,
+    p: Params,
+    xtr: [f64; 2],
+    prev: Option<&MultiNewtonState>,
+) -> Option<MultiNewtonSolution> {
+    prev.and_then(|st| continuation(solver, p, xtr, st, alpha))
+        .or_else(|| fresh(solver, alpha, p, xtr))
+        .or_else(|| {
+            if alpha.abs() < CONT_STEP_MIN || prev.is_some() {
+                return None;
+            }
+            let anchor = fresh(solver, 0.0, p, xtr)?;
+            continuation(solver, p, xtr, &anchor.state, alpha)
+        })
+}
+
+/// Viscous operating point of a multi-element airfoil (see `solve_point`). Returns the
+/// result (`converged` false and the last iterate if nothing converged) and the state for
+/// the next point.
 pub(crate) fn multi_point(
     solver: &MultiPanelSolver,
     alpha_deg: f64,
@@ -357,16 +436,7 @@ pub(crate) fn multi_point(
 ) -> (MultiViscousResult, Option<MultiNewtonState>) {
     let p = Params::new(cond.reynolds, cond.n_crit);
     let xtr = [cond.xtr_upper, cond.xtr_lower];
-    let sol = prev
-        .and_then(|st| continuation(solver, p, xtr, st, alpha_deg))
-        .or_else(|| run(solver, alpha_deg, p, xtr, None))
-        .or_else(|| {
-            if alpha_deg.abs() < CONT_STEP_MIN || prev.is_some() {
-                return None;
-            }
-            let anchor = run(solver, 0.0, p, xtr, None)?;
-            continuation(solver, p, xtr, &anchor.state, alpha_deg)
-        });
+    let sol = solve_point(solver, alpha_deg, p, xtr, prev);
     match sol {
         Some(sol) => {
             let state = sol.state.clone();
@@ -378,7 +448,8 @@ pub(crate) fn multi_point(
             }
             // The last iterate of a failed solve may be far off: no coefficients, only the
             // boundary layers for diagnosis
-            let sol = solve_multi(solver, alpha_deg, p, xtr, prev, false);
+            let start = prev.map_or(MultiStart::March, MultiStart::Previous);
+            let sol = solve_multi(solver, alpha_deg, p, xtr, start, false);
             let mut res = multi_result(solver, alpha_deg, cond, &sol);
             for c in [&mut res.cl, &mut res.cd, &mut res.cdf, &mut res.cm] {
                 *c = f64::NAN;

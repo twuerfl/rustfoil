@@ -92,6 +92,10 @@ impl<'a> System<'a> {
                 self.initial_from(bl);
                 false
             }
+            Start::Coarse(c) => {
+                self.initial_coarse(c);
+                false
+            }
         }
     }
 
@@ -185,6 +189,68 @@ impl<'a> System<'a> {
         self.march_wake();
     }
 
+    /// Starting solution interpolated from the converged solution of a coarser paneling:
+    /// contour states linearly in the arc length from the stagnation point (both arc lengths
+    /// scaled to the same contour length), laminar nodes from the laminar and turbulent nodes
+    /// from the turbulent coarse nodes only (the transition point stays where it was); wake
+    /// states linearly in the wake arc length. A converged state is consistent at the trailing
+    /// edge, unlike the local march, whose inviscid edge velocity dips towards the trailing
+    /// edge (see `docs/methods.md`, nested start).
+    fn initial_coarse(&mut self, c: Coarse<'_>) {
+        let sol = c.sol;
+        let (n, nc) = (self.n, c.s.len());
+        let scale = self.airfoil.s[n - 1] / c.s[nc - 1];
+        self.stag_s = sol.stag_s * scale;
+        self.stag_index = (1..n - 2)
+            .find(|&i| self.airfoil.s[i + 1] > self.stag_s)
+            .unwrap_or(n - 3);
+        let coarse_sides = [
+            (0..=sol.stag_index).rev().collect::<Vec<_>>(),
+            (sol.stag_index + 1..nc).collect(),
+        ];
+        for (side, (idx, xi)) in self.sides().into_iter().enumerate() {
+            let s_tr = sol.s_tr[side] * scale;
+            for (&i, &x) in idx.iter().zip(&xi) {
+                let turb = x > s_tr;
+                let profile = |all: bool| -> Vec<(f64, Node)> {
+                    coarse_sides[side]
+                        .iter()
+                        .filter(|&&j| all || sol.turbulent[j] == turb)
+                        .map(|&j| ((c.s[j] * scale - self.stag_s).abs(), sol.nodes[j]))
+                        .collect()
+                };
+                let mut pts = profile(false);
+                if pts.is_empty() {
+                    pts = profile(true);
+                }
+                let nd = interpolate_node(&pts, x);
+                self.set_node(NodeRef::Contour(i), nd.s1, nd.theta);
+                self.x[3 * i + 2] = self.sgn(i) * nd.m;
+                self.regime[i] = if turb {
+                    Regime::Turbulent
+                } else {
+                    Regime::Laminar
+                };
+            }
+        }
+        let pts: Vec<(f64, Node)> = c
+            .wake_s
+            .iter()
+            .copied()
+            .zip(sol.wake.iter().copied())
+            .collect();
+        for k in 0..self.nw {
+            let nd = interpolate_node(&pts, self.inter.wake.s[k]);
+            let r = NodeRef::Wake(k);
+            self.set_node(r, nd.s1, nd.theta);
+            if k > 0 {
+                let b = self.base(r);
+                self.x[b + 2] = nd.m;
+            }
+        }
+        self.update_velocity();
+    }
+
     /// Wake starting solution: trailing-edge states, march with the inviscid wake velocity.
     fn march_wake(&mut self) {
         let p = self.p;
@@ -215,5 +281,23 @@ impl<'a> System<'a> {
             a = b;
         }
         self.update_velocity();
+    }
+}
+
+/// Linear interpolation of the states `pts` (abscissa, node; ascending abscissae) at `x`,
+/// constant beyond the ends.
+fn interpolate_node(pts: &[(f64, Node)], x: f64) -> Node {
+    let k = pts.partition_point(|p| p.0 < x);
+    if k == 0 || k == pts.len() {
+        return pts[k.min(pts.len() - 1)].1;
+    }
+    let ((xa, a), (xb, b)) = (pts[k - 1], pts[k]);
+    let f = ((x - xa) / (xb - xa).max(1e-14)).clamp(0.0, 1.0);
+    let lerp = |u: f64, v: f64| u + f * (v - u);
+    Node {
+        s1: lerp(a.s1, b.s1),
+        theta: lerp(a.theta, b.theta),
+        m: lerp(a.m, b.m),
+        ue: lerp(a.ue, b.ue),
     }
 }
