@@ -22,8 +22,7 @@ use faer::linalg::solvers::{PartialPivLu, Solve};
 /// convergence somewhat).
 const MAX_NEWTON_MULTI: usize = 2 * MAX_NEWTON;
 
-/// Converged state of all elements, for the continuation to a neighbouring point or the
-/// nested start on a finer paneling.
+/// Converged state of all elements, for the continuation to a neighbouring point.
 #[derive(Debug, Clone)]
 pub(crate) struct MultiNewtonState {
     alpha: f64,
@@ -34,9 +33,9 @@ pub(crate) struct MultiNewtonState {
 }
 
 impl MultiNewtonState {
-    /// Solution of element `k` as interpolation source.
-    fn coarse(&self, k: usize) -> Coarse<'_> {
-        Coarse {
+    /// Boundary layers of element `k` as interpolation source.
+    fn profile(&self, k: usize) -> BlProfile<'_> {
+        BlProfile {
             s: &self.contour_s[k],
             wake_s: &self.wake_s[k],
             sol: &self.elements[k],
@@ -54,7 +53,7 @@ pub(crate) struct MultiNewtonSolution {
 /// Start from the state `prev` of a neighbouring incidence (loaded into `systems`, edge
 /// velocities synchronized): the stagnation point of every element is located for the new
 /// edge velocities and the boundary layers of both surfaces are stretched with it, the
-/// trailing edges held (`System::initial_coarse`). Keeping every state at its node instead
+/// trailing edges held (`System::initial_stretched`). Keeping every state at its node instead
 /// leaves the thin layers next to the old stagnation point in the fast flow of one surface,
 /// with shape factors far below their limit, and a sign change of the edge velocity there
 /// can be taken for the new stagnation point.
@@ -62,7 +61,7 @@ fn shift_with_stagnation(systems: &mut [System], prev: &MultiNewtonState) {
     for (k, s) in systems.iter_mut().enumerate() {
         s.locate_stagnation();
         let stag_s = s.stag_s;
-        s.initial_coarse(prev.coarse(k), stag_s);
+        s.initial_stretched(prev.profile(k), stag_s);
     }
     sync(systems);
 }
@@ -101,14 +100,48 @@ fn transition_moves(before: [isize; 2], after: [isize; 2]) -> [isize; 2] {
     [before[0] - after[0], after[1] - before[1]]
 }
 
-/// Whether a transition move `d` (see `transition_moves`) calls for a shorter step, given
-/// the direction `last` of the previous move: the linearization does not see the regime
-/// change, so a jump over several intervals is unreliable, and a move reversing the last
-/// one tends to carry the transition back and forth between two intervals. Moves from node
-/// to node in one direction are what a transition point travelling to its converged
-/// interval does; halving each of them would cut the convergence rate to one half.
-fn transition_move_suspect(d: isize, last: isize) -> bool {
-    d.abs() > 1 || (d != 0 && d.signum() == -last.signum())
+/// Step control for the transition moves of one element (per surface). The linearization
+/// does not see a regime change. A move reversing the last one tends to carry the
+/// transition back and forth between two intervals, and a transition reaching or leaving the
+/// trailing-edge node (laminar flow up to the trailing edge) changes the start of the wake
+/// discontinuously: such steps are shortened. Other moves are taken whole, also over
+/// several intervals: they are what a transition point travelling to its converged interval
+/// does, and halving each of them would cut the convergence rate to one half.
+#[derive(Clone, Copy, Default)]
+struct TransitionMoves {
+    /// Direction of the last move (+1 downstream, -1 upstream, 0 none yet).
+    last: [isize; 2],
+}
+
+impl TransitionMoves {
+    /// Whether the moves of `s` since `before` (see `transition_nodes`) call for a shorter
+    /// step.
+    fn suspect(&self, s: &System, before: [isize; 2]) -> bool {
+        let after = transition_nodes(s);
+        let n = s.n as isize;
+        let at_te = |t: [isize; 2], side: usize| {
+            if side == 0 { t[0] <= 0 } else { t[1] >= n - 1 }
+        };
+        let d = transition_moves(before, after);
+        (0..2).any(|side| {
+            d[side] != 0
+                && (d[side].signum() == -self.last[side]
+                    || at_te(before, side) != at_te(after, side))
+        })
+    }
+
+    /// Record the accepted moves since `before`.
+    fn update(&mut self, s: &System, before: [isize; 2]) {
+        for (l, d) in self
+            .last
+            .iter_mut()
+            .zip(transition_moves(before, transition_nodes(s)))
+        {
+            if d != 0 {
+                *l = d.signum();
+            }
+        }
+    }
 }
 
 /// Starting solution of the multi-element Newton iteration.
@@ -118,8 +151,6 @@ pub(crate) enum MultiStart<'a> {
     March,
     /// Converged state of a neighbouring operating point.
     Previous(&'a MultiNewtonState),
-    /// Converged solution on a coarser paneling (nested start).
-    Coarse(&'a MultiNewtonState),
 }
 
 impl<'a> MultiStart<'a> {
@@ -128,7 +159,6 @@ impl<'a> MultiStart<'a> {
         match self {
             MultiStart::March => Start::March,
             MultiStart::Previous(st) => Start::Previous(&st.elements[k].state),
-            MultiStart::Coarse(c) => Start::Coarse(c.coarse(k)),
         }
     }
 }
@@ -183,9 +213,8 @@ pub(crate) fn solve_multi(
     let mut iterations = 0;
     let mut r_hist: Vec<f64> = Vec::new();
     let mut frozen = freeze;
-    // Direction of the last move of every transition point (element, surface; see
-    // `transition_moves`)
-    let mut tr_last_move = vec![[0_isize; 2]; systems.len()];
+    // Transition step control of every element
+    let mut tr_moves = vec![TransitionMoves::default(); systems.len()];
     let max_it = if frozen {
         MAX_NEWTON_MULTI + FREEZE_MAX
     } else {
@@ -318,20 +347,14 @@ pub(crate) fn solve_multi(
                 }
             }
             let valid = systems.iter().all(|s| s.states_valid());
-            // Steps with a suspect transition move are shortened (see
-            // `transition_move_suspect`)
+            // Steps with a suspect transition move are shortened (see `TransitionMoves`)
             let tr_moved = valid
                 && tr_halvings < TR_HALVINGS
                 && systems
                     .iter()
                     .zip(&tr_before)
-                    .zip(&tr_last_move)
-                    .any(|((s, &b), last)| {
-                        transition_moves(b, transition_nodes(s))
-                            .iter()
-                            .zip(last)
-                            .any(|(&d, &l)| transition_move_suspect(d, l))
-                    });
+                    .zip(&tr_moves)
+                    .any(|((s, &b), m)| m.suspect(s, b));
             if (valid && !tr_moved) || rlx < RLX_MIN {
                 break;
             }
@@ -351,15 +374,8 @@ pub(crate) fn solve_multi(
             }
             rlx *= 0.5;
         }
-        for ((s, &b), last) in systems.iter().zip(&tr_before).zip(&mut tr_last_move) {
-            for (l, d) in last
-                .iter_mut()
-                .zip(transition_moves(b, transition_nodes(s)))
-            {
-                if d != 0 {
-                    *l = d;
-                }
-            }
+        for ((m, s), &b) in tr_moves.iter_mut().zip(&systems).zip(&tr_before) {
+            m.update(s, b);
         }
         let mut limited = false;
         for s in systems.iter_mut() {
@@ -422,36 +438,14 @@ fn run(
         .find(|s| s.converged)
 }
 
-/// Panels per reference chord up to which a point without a neighbouring state starts from
-/// the local march; finer panelings start from the converged solution on the paneling with
-/// half the panels (at least this many), recursively (nested start). The march starts from
-/// the inviscid edge velocity, whose dip towards the trailing edge is resolved the sharper
-/// the finer the paneling: the momentum thickness then jumps within the last panels and the
-/// mass-defect gradient induces a velocity spike at the trailing edge that the Newton
-/// iteration does not recover from. At 160 panels the march start converges for the cases
-/// of the test suite.
-const NESTED_MIN_PANELS: usize = 160;
-
-/// Solution without a neighbouring state: nested start on fine panelings (see
-/// `NESTED_MIN_PANELS`), else (or if that fails) the local march.
+/// Solution without a neighbouring state (local march).
 fn fresh(
     solver: &MultiPanelSolver,
     alpha: f64,
     p: Params,
     xtr: [f64; 2],
 ) -> Option<MultiNewtonSolution> {
-    let panels = solver.panels_per_chord();
-    let nested = || {
-        if panels <= NESTED_MIN_PANELS {
-            return None;
-        }
-        let coarse = solver
-            .repaneled_for_coupling((panels / 2).max(NESTED_MIN_PANELS))
-            .ok()?;
-        let c = solve_point(&coarse, alpha, p, xtr, None)?;
-        run(solver, alpha, p, xtr, MultiStart::Coarse(&c.state))
-    };
-    nested().or_else(|| run(solver, alpha, p, xtr, MultiStart::March))
+    run(solver, alpha, p, xtr, MultiStart::March)
 }
 
 /// Smallest incidence step [deg] of the continuation between operating points.

@@ -97,17 +97,15 @@ pub(crate) enum Start<'b> {
     Previous(&'b NewtonState),
     /// Local march with the inviscid edge velocity.
     March,
-    /// Converged solution on a coarser paneling of the same contour.
-    Coarse(Coarse<'b>),
 }
 
-/// Converged solution of a coarser paneling of an element, interpolated to the current
-/// nodes as starting solution (nested start, see `start::System::initial_coarse`).
+/// Converged boundary layers of an element with the arc lengths of their nodes, as
+/// interpolation source of a starting solution (see `start::System::initial_stretched`).
 #[derive(Clone, Copy)]
-pub(crate) struct Coarse<'b> {
-    /// Contour arc lengths of the coarse nodes.
+pub(crate) struct BlProfile<'b> {
+    /// Contour arc lengths of the nodes.
     pub s: &'b [f64],
-    /// Wake arc lengths of the coarse wake nodes.
+    /// Wake arc lengths of the wake nodes.
     pub wake_s: &'b [f64],
     pub sol: &'b NewtonSolution,
 }

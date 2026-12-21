@@ -653,23 +653,6 @@ impl MultiPanelSolver {
             .collect()
     }
 
-    /// Panels per reference chord of the current paneling (the inverse of
-    /// `MultiAirfoil::repanel_for_coupling`, taken from the element of largest chord).
-    pub(crate) fn panels_per_chord(&self) -> usize {
-        let g = &self.geometry;
-        g.elements
-            .iter()
-            .map(|e| ((e.points.len() - 1) as f64, chord_frame(e).2))
-            .max_by(|a, b| a.1.total_cmp(&b.1))
-            .map_or(0, |(n, c)| (n * g.ref_chord / c).round() as usize)
-    }
-
-    /// Solver on the same geometry repaneled for the coupling with `n_panels` panels per
-    /// reference chord (coarse level of a nested start).
-    pub(crate) fn repaneled_for_coupling(&self, n_panels: usize) -> Result<Self> {
-        Self::new(self.geometry.repanel_for_coupling(n_panels)?)
-    }
-
     /// Total number of surface nodes.
     pub fn n_nodes(&self) -> usize {
         *self.offsets.last().unwrap()
