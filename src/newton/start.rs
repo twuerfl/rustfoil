@@ -93,7 +93,9 @@ impl<'a> System<'a> {
                 false
             }
             Start::Coarse(c) => {
-                self.initial_coarse(c);
+                // Same relative position of the stagnation point on the contour
+                let scale = self.airfoil.s[self.n - 1] / c.s[c.s.len() - 1];
+                self.initial_coarse(c, c.sol.stag_s * scale);
                 false
             }
         }
@@ -189,34 +191,40 @@ impl<'a> System<'a> {
         self.march_wake();
     }
 
-    /// Starting solution interpolated from the converged solution of a coarser paneling:
-    /// contour states linearly in the arc length from the stagnation point (both arc lengths
-    /// scaled to the same contour length), laminar nodes from the laminar and turbulent nodes
-    /// from the turbulent coarse nodes only (the transition point stays where it was); wake
-    /// states linearly in the wake arc length. A converged state is consistent at the trailing
-    /// edge, unlike the local march, whose inviscid edge velocity dips towards the trailing
-    /// edge (see `docs/methods.md`, nested start).
-    fn initial_coarse(&mut self, c: Coarse<'_>) {
+    /// Starting solution interpolated from the converged solution `c` of a coarser paneling
+    /// or a neighbouring incidence, with the stagnation point at arc length `stag_s`: on each
+    /// surface, the arc length from the stagnation point to the trailing edge is mapped
+    /// linearly onto that of `c`, and the contour states are interpolated linearly in it,
+    /// laminar nodes from the laminar and turbulent nodes from the turbulent nodes of `c`
+    /// only (the transition point keeps its relative position); wake states linearly in the
+    /// wake arc length. A converged state is consistent at the trailing edge, unlike the
+    /// local march, whose inviscid edge velocity dips towards the trailing edge (see
+    /// `docs/methods.md`, nested start).
+    pub(super) fn initial_coarse(&mut self, c: Coarse<'_>, stag_s: f64) {
         let sol = c.sol;
         let (n, nc) = (self.n, c.s.len());
-        let scale = self.airfoil.s[n - 1] / c.s[nc - 1];
-        self.stag_s = sol.stag_s * scale;
+        self.stag_s = stag_s;
         self.stag_index = (1..n - 2)
             .find(|&i| self.airfoil.s[i + 1] > self.stag_s)
             .unwrap_or(n - 3);
+        // Arc length of `c` per unit arc length of this contour, from the stagnation point
+        let scales = [
+            sol.stag_s / stag_s,
+            (c.s[nc - 1] - sol.stag_s) / (self.airfoil.s[n - 1] - stag_s),
+        ];
         let coarse_sides = [
             (0..=sol.stag_index).rev().collect::<Vec<_>>(),
             (sol.stag_index + 1..nc).collect(),
         ];
         for (side, (idx, xi)) in self.sides().into_iter().enumerate() {
-            let s_tr = sol.s_tr[side] * scale;
             for (&i, &x) in idx.iter().zip(&xi) {
-                let turb = x > s_tr;
+                let x = x * scales[side];
+                let turb = x > sol.s_tr[side];
                 let profile = |all: bool| -> Vec<(f64, Node)> {
                     coarse_sides[side]
                         .iter()
                         .filter(|&&j| all || sol.turbulent[j] == turb)
-                        .map(|&j| ((c.s[j] * scale - self.stag_s).abs(), sol.nodes[j]))
+                        .map(|&j| ((c.s[j] - sol.stag_s).abs(), sol.nodes[j]))
                         .collect()
                 };
                 let mut pts = profile(false);

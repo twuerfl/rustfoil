@@ -22,21 +22,49 @@ use faer::linalg::solvers::{PartialPivLu, Solve};
 /// convergence somewhat).
 const MAX_NEWTON_MULTI: usize = 2 * MAX_NEWTON;
 
-/// Converged state of all elements, for the continuation to a neighbouring point.
+/// Converged state of all elements, for the continuation to a neighbouring point or the
+/// nested start on a finer paneling.
 #[derive(Debug, Clone)]
 pub(crate) struct MultiNewtonState {
     alpha: f64,
-    elements: Vec<NewtonState>,
+    elements: Vec<NewtonSolution>,
+    /// Contour and wake arc lengths of every element.
+    contour_s: Vec<Vec<f64>>,
+    wake_s: Vec<Vec<f64>>,
+}
+
+impl MultiNewtonState {
+    /// Solution of element `k` as interpolation source.
+    fn coarse(&self, k: usize) -> Coarse<'_> {
+        Coarse {
+            s: &self.contour_s[k],
+            wake_s: &self.wake_s[k],
+            sol: &self.elements[k],
+        }
+    }
 }
 
 pub(crate) struct MultiNewtonSolution {
     pub elements: Vec<NewtonSolution>,
-    /// Contour and wake arc lengths of every element (for a nested start from this solution).
-    contour_s: Vec<Vec<f64>>,
-    wake_s: Vec<Vec<f64>>,
     pub converged: bool,
     pub iterations: usize,
     pub state: MultiNewtonState,
+}
+
+/// Start from the state `prev` of a neighbouring incidence (loaded into `systems`, edge
+/// velocities synchronized): the stagnation point of every element is located for the new
+/// edge velocities and the boundary layers of both surfaces are stretched with it, the
+/// trailing edges held (`System::initial_coarse`). Keeping every state at its node instead
+/// leaves the thin layers next to the old stagnation point in the fast flow of one surface,
+/// with shape factors far below their limit, and a sign change of the edge velocity there
+/// can be taken for the new stagnation point.
+fn shift_with_stagnation(systems: &mut [System], prev: &MultiNewtonState) {
+    for (k, s) in systems.iter_mut().enumerate() {
+        s.locate_stagnation();
+        let stag_s = s.stag_s;
+        s.initial_coarse(prev.coarse(k), stag_s);
+    }
+    sync(systems);
 }
 
 /// Distribute the mass defects of all elements to every element and update the edge
@@ -54,10 +82,33 @@ fn sync(systems: &mut [System]) {
     }
 }
 
-fn transition_nodes(s: &System) -> Vec<usize> {
-    (0..s.n)
-        .filter(|&i| s.regime[i] == Regime::Transition)
-        .collect()
+/// First turbulent node of each surface (upper, lower); for a laminar surface the node
+/// beyond its trailing edge (-1 or `n`).
+fn transition_nodes(s: &System) -> [isize; 2] {
+    let [up, lo] = s
+        .sides()
+        .map(|(idx, _)| idx.into_iter().find(|&i| s.is_turbulent(i)));
+    [
+        up.map_or(-1, |i| i as isize),
+        lo.map_or(s.n as isize, |i| i as isize),
+    ]
+}
+
+/// Nodes by which the transition of each surface moved between `before` and `after`
+/// (positive downstream).
+fn transition_moves(before: [isize; 2], after: [isize; 2]) -> [isize; 2] {
+    // Upper surface: node indices decrease downstream
+    [before[0] - after[0], after[1] - before[1]]
+}
+
+/// Whether a transition move `d` (see `transition_moves`) calls for a shorter step, given
+/// the direction `last` of the previous move: the linearization does not see the regime
+/// change, so a jump over several intervals is unreliable, and a move reversing the last
+/// one tends to carry the transition back and forth between two intervals. Moves from node
+/// to node in one direction are what a transition point travelling to its converged
+/// interval does; halving each of them would cut the convergence rate to one half.
+fn transition_move_suspect(d: isize, last: isize) -> bool {
+    d.abs() > 1 || (d != 0 && d.signum() == -last.signum())
 }
 
 /// Starting solution of the multi-element Newton iteration.
@@ -68,7 +119,7 @@ pub(crate) enum MultiStart<'a> {
     /// Converged state of a neighbouring operating point.
     Previous(&'a MultiNewtonState),
     /// Converged solution on a coarser paneling (nested start).
-    Coarse(&'a MultiNewtonSolution),
+    Coarse(&'a MultiNewtonState),
 }
 
 impl<'a> MultiStart<'a> {
@@ -76,12 +127,8 @@ impl<'a> MultiStart<'a> {
     fn element(self, k: usize) -> Start<'a> {
         match self {
             MultiStart::March => Start::March,
-            MultiStart::Previous(st) => Start::Previous(&st.elements[k]),
-            MultiStart::Coarse(c) => Start::Coarse(Coarse {
-                s: &c.contour_s[k],
-                wake_s: &c.wake_s[k],
-                sol: &c.elements[k],
-            }),
+            MultiStart::Previous(st) => Start::Previous(&st.elements[k].state),
+            MultiStart::Coarse(c) => Start::Coarse(c.coarse(k)),
         }
     }
 }
@@ -117,6 +164,9 @@ pub(crate) fn solve_multi(
         .map(|(k, s)| s.load_start(start.element(k)))
         .collect();
     sync(&mut systems);
+    if let MultiStart::Previous(st) = start {
+        shift_with_stagnation(&mut systems, st);
+    }
     for (s, m) in systems.iter_mut().zip(march) {
         s.finish_start(m);
     }
@@ -133,6 +183,9 @@ pub(crate) fn solve_multi(
     let mut iterations = 0;
     let mut r_hist: Vec<f64> = Vec::new();
     let mut frozen = freeze;
+    // Direction of the last move of every transition point (element, surface; see
+    // `transition_moves`)
+    let mut tr_last_move = vec![[0_isize; 2]; systems.len()];
     let max_it = if frozen {
         MAX_NEWTON_MULTI + FREEZE_MAX
     } else {
@@ -235,7 +288,7 @@ pub(crate) fn solve_multi(
                 )
             })
             .collect();
-        let tr_before: Vec<Vec<usize>> = systems.iter().map(transition_nodes).collect();
+        let tr_before: Vec<[isize; 2]> = systems.iter().map(transition_nodes).collect();
         let mut tr_halvings = 0;
         loop {
             for (s, sv) in systems.iter_mut().zip(&saved) {
@@ -265,12 +318,20 @@ pub(crate) fn solve_multi(
                 }
             }
             let valid = systems.iter().all(|s| s.states_valid());
+            // Steps with a suspect transition move are shortened (see
+            // `transition_move_suspect`)
             let tr_moved = valid
                 && tr_halvings < TR_HALVINGS
                 && systems
                     .iter()
                     .zip(&tr_before)
-                    .any(|(s, b)| transition_nodes(s) != *b);
+                    .zip(&tr_last_move)
+                    .any(|((s, &b), last)| {
+                        transition_moves(b, transition_nodes(s))
+                            .iter()
+                            .zip(last)
+                            .any(|(&d, &l)| transition_move_suspect(d, l))
+                    });
             if (valid && !tr_moved) || rlx < RLX_MIN {
                 break;
             }
@@ -289,6 +350,16 @@ pub(crate) fn solve_multi(
                 s.update_stagnation_s();
             }
             rlx *= 0.5;
+        }
+        for ((s, &b), last) in systems.iter().zip(&tr_before).zip(&mut tr_last_move) {
+            for (l, d) in last
+                .iter_mut()
+                .zip(transition_moves(b, transition_nodes(s)))
+            {
+                if d != 0 {
+                    *l = d;
+                }
+            }
         }
         let mut limited = false;
         for s in systems.iter_mut() {
@@ -325,12 +396,12 @@ pub(crate) fn solve_multi(
         .collect();
     let state = MultiNewtonState {
         alpha: alpha_deg,
-        elements: elements.iter().map(|e| e.state.clone()).collect(),
+        elements: elements.clone(),
+        contour_s: systems.iter().map(|s| s.airfoil.s.clone()).collect(),
+        wake_s: systems.iter().map(|s| s.inter.wake.s.clone()).collect(),
     };
     MultiNewtonSolution {
         elements,
-        contour_s: systems.iter().map(|s| s.airfoil.s.clone()).collect(),
-        wake_s: systems.iter().map(|s| s.inter.wake.s.clone()).collect(),
         converged,
         iterations,
         state,
@@ -378,7 +449,7 @@ fn fresh(
             .repaneled_for_coupling((panels / 2).max(NESTED_MIN_PANELS))
             .ok()?;
         let c = solve_point(&coarse, alpha, p, xtr, None)?;
-        run(solver, alpha, p, xtr, MultiStart::Coarse(&c))
+        run(solver, alpha, p, xtr, MultiStart::Coarse(&c.state))
     };
     nested().or_else(|| run(solver, alpha, p, xtr, MultiStart::March))
 }
