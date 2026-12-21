@@ -1,13 +1,13 @@
 # Projektstatus
 
-Stand: 21.12.2026.
+Stand: 21.12.2026 (Konvergenz Mehrelement viskos).
 
 ## Erreicht
 
 - **Einzelprofil, Newton-Kopplung (Standard)**: Grenzschicht, Nachlauf und Potentialströmung simultan gekoppelt; Rückfallkaskade (α-Fortsetzung, Re-Fortsetzung unter 10⁶, `hybrid`-Start, Nullanker). Gegen XFOIL bei Re = 10⁶ RMS ΔCL 0,005–0,007 und ΔCD 0,9–2,2 % (|α| ≤ 8°); gegen 21 Windkanal-Messreihen gleich gut wie XFOIL (RMS ΔCL 0,095 / ΔCD 14,2 % gegen 0,089 / 14,8 %).
 - **Klappen** mit glatter Spaltabrundung und Scharniermoment; Ablöseblasen am Klappenknick.
 - **Mehrelement-Profile, reibungsfrei**: eine Wirbelbelegung je Element mit Kutta-Bedingung und Ψ_k; Schnittlinien der Quellen drehen sich von anderen Elementen weg. Gegen die exakte Lösung von Williams (ARC R&M 3717): CL gesamt ≤ 0,15 %, je Element ≤ 0,7 %, Cp im Median 0,003.
-- **Mehrelement-Profile, viskos (experimentell)**: gemeinsames Newton-System über alle Elemente und Nachläufe (keine Zusammenführung von Nachläufen und Grenzschichten). Weit entfernte Elemente stimmen mit dem Einzelprofil überein; ein Tandem aus zwei NACA 2412 konvergiert bei 160, 240 und 320 Panels für α = 0…8° (CL netzunabhängig auf 0,03 %). Rückfallkaskade wie beim Einzelprofil (Homotopie in den Umschlagparametern, Re-Fortsetzung unter 10⁶, schwächere Umschlag-Schubspannung), aber ohne Verdrängungskörper-Ergebnis als letzte Stufe.
+- **Mehrelement-Profile, viskos (experimentell)**: gemeinsames Newton-System über alle Elemente und Nachläufe (keine Zusammenführung von Nachläufen und Grenzschichten). Weit entfernte Elemente stimmen mit dem Einzelprofil überein; ein Tandem aus zwei NACA 2412 konvergiert bei 160, 240 und 320 Panels für α = 0…8° (CL netzunabhängig auf 0,03 %); Spaltklappe (NACA 2412 + 0012-Klappe) konvergiert für 5…20° Klappe bei α = −4…12°. Rückfallkaskade wie beim Einzelprofil (Homotopie in den Umschlagparametern, Re-Fortsetzung unter 10⁶, schwächere Umschlag-Schubspannung), aber ohne Verdrängungskörper-Ergebnis als letzte Stufe.
 - **Akzeptanzkriterien** erfüllt und als Tests hinterlegt: scharfe gegen offene Hinterkante (Cl 1 %), GA(W)-1/GU25/NLF(1)-0215F mit 160 und 240 Panels (3 %), viskoser Auftriebsverlust nie negativ.
 - Dokumentation in `README.md` und `docs/` (Verfahren, CLI, Verifikation, Grenzen, Newton-Kopplung, Hilfsskripte); CI auf Linux und Windows.
 

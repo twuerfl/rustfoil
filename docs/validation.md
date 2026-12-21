@@ -15,6 +15,7 @@ cargo test --release
 | `tests/bubble_regression.rs` | 26 Ablöseblasen-Fälle gegen XFOIL 6.99 (Umschlagort, CD, CL) |
 | `tests/measured_regression.rs` | 22 Windkanal-Messreihen (siehe unten): RMS ΔCL bei gleichem α und ΔCD bei gleichem CL je Messreihe |
 | `tests/multi_element.rs` | Reibungsfreies Mehrelement-Verfahren gegen die exakte Zwei-Element-Lösung von Williams (ARC R&M 3717, 1973): CL je Element und Cp |
+| `src/multi.rs` (Modultests `viscous_*`) | Viskose Mehrelement-Kopplung: weit entfernte Elemente gegen das Einzelprofil, Tandem bei 160/240/320 Panels, Spaltklappe 10° (Konvergenz, CL unter dem reibungsfreien Wert) |
 | `tests/trailing_edge.rs` | Intern geöffnete scharfe Hinterkante gegen ein bereits glatt geöffnetes Profil (Cl auf 1 %) |
 | `tests/mesh_independence.rs` | Grobe UIUC-Koordinaten (GA(W)-1, GU25, NLF(1)-0215F u. a.): Cl mit 160 und 240 Panels innerhalb 3 %, viskoser Auftriebsverlust nie negativ |
 
@@ -83,3 +84,27 @@ Cp an den Tabellenpunkten im Median auf 0,003 genau; größere Abweichungen nur 
 ![Mehrelement-Profile gegen die exakte Lösung von Williams](multi_element.png)
 
 *Williams-Konfigurationen A (Klappe 30°) und B (Klappe 10°): Geometrie, Druckverteilung je Element bei α = 0° und Auftrieb je Element über α, rustfoil (Linien) gegen die exakte Lösung (Symbole) (`uv run tools/plot_multi.py`).*
+
+### Viskos (experimentell)
+
+Noch nicht gegen Messungen geprüft, nur auf Konvergenz und Plausibilität. Re = 10⁶, Ncrit = 9.
+
+Tandem aus zwei NACA 2412 (zweites Element 0,5c hinter und 0,3c über der Hinterkante des ersten), Bezugstiefe 1, CL je Panelzahl:
+
+| α | 160 Panels | 240 Panels | 320 Panels | CD (240) |
+| :---: | :---: | :---: | :---: | :---: |
+| 0° | 0,4043 | 0,4044 | 0,4044 | 0,0114 |
+| 4° | 1,2753 | 1,2751 | 1,2751 | 0,0136 |
+| 8° | 2,0569 | 2,0576 | 2,0578 | 0,0253 |
+
+Spaltklappe: NACA 2412 mit NACA 0012-Klappe (0,3c, 10° ausgeschlagen, Nase bei (0,95; −0,04)), 240 Panels, Bezugstiefe = x-Ausdehnung:
+
+| α | CL viskos | CL reibungsfrei | CD |
+| :---: | :---: | :---: | :---: |
+| −4° | 0,360 | 0,335 | 0,0067 |
+| 0° | 0,796 | 0,804 | 0,0082 |
+| 4° | 1,233 | 1,268 | 0,0131 |
+| 8° | 1,642 | 1,726 | 0,0204 |
+| 12° | 1,965 | 2,175 | 0,0352 |
+
+Bei α = −4° liegt CL viskos über dem reibungsfreien Wert; die Ursache ist offen (siehe [Grenzen](limitations.md#mehrelement-profile)).

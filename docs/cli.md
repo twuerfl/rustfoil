@@ -38,7 +38,7 @@ cargo run --release -- multi --dat tests/data/multi/williams_a.dat --chord 1 -a 
 ```
 Die Koordinatendatei enthält je Element eine geschlossene Kontur (Vorflügel, Hauptflügel, Spaltklappen in beliebiger Reihenfolge), getrennt durch eine Zeile `999 999` oder eine Leerzeile. Jedes Element wird in seinem eigenen Sehnensystem neu verteilt (`--panels` je Bezugstiefe, mindestens 40 je Element; `--panels 0` behält die Eingabepunkte). Ausgegeben werden CL und CM gesamt sowie CL je Element; `--cp` schreibt `Element x y Cp` für den letzten Anstellwinkel. Bezugstiefe ist standardmäßig die gesamte x-Ausdehnung (`--chord` überschreibt sie).
 
-Mit `--re` (experimentell) werden Grenzschicht und Nachlauf jedes Elements simultan mit der Potentialströmung gekoppelt (`--ncrit`, `--xtr-top`, `--xtr-bot` gelten für alle Elemente); ausgegeben werden zusätzlich CD gesamt sowie CL, CD und Umschlagorte je Element, `-o` schreibt das vollständige Ergebnis als JSON. Nicht konvergierte Punkte erhalten `NaN` als Beiwerte. Grenzen: [Mehrelement-Profile](limitations.md#mehrelement-profile).
+Mit `--re` (experimentell) werden Grenzschicht und Nachlauf jedes Elements simultan mit der Potentialströmung gekoppelt (`--ncrit`, `--xtr-top`, `--xtr-bot` gelten für alle Elemente); ausgegeben werden zusätzlich CD gesamt sowie CL, CD und Umschlagorte je Element, `-o` schreibt das vollständige Ergebnis als JSON. Punkte, die auch nach der Rückfallkaskade (wie beim Einzelprofil) nicht konvergieren, erhalten `NaN` als Beiwerte. Die Umschlagorte je Element stehen in globalem x, nicht in der Sehne des Elements. Grenzen: [Mehrelement-Profile](limitations.md#mehrelement-profile).
 ```bash
 cargo run --release -- multi --dat tandem.dat --chord 1 --panels 160 --re 1e6 -a 0,2,4,6,8
 ```
