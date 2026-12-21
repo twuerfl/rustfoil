@@ -123,11 +123,19 @@ impl<'a> System<'a> {
     fn initial_march(&mut self) {
         let p = self.p;
         for (side, (idx, xi)) in self.sides().into_iter().enumerate() {
-            let stations: Vec<(f64, f64)> = idx
+            let mut stations: Vec<(f64, f64)> = idx
                 .iter()
                 .zip(&xi)
                 .map(|(&i, &s)| (s, (self.sgn(i) * self.inter.gamma_inv[i]).max(1e-3)))
                 .collect();
+            // The inviscid velocity drops towards the trailing-edge stagnation value over the
+            // last panel; the wake displacement of the coupled solution removes that drop.
+            // Marched through it, the layer separates within one panel, and the resulting
+            // jump of the mass defect induces reversed flow at the next node.
+            let k = stations.len();
+            if k >= 2 {
+                stations[k - 1].1 = stations[k - 1].1.max(stations[k - 2].1);
+            }
             let (nodes, regimes) = ble::march_direct(&stations, &p, self.s_forced[side]);
             for (k, &i) in idx.iter().enumerate() {
                 let nd = nodes[k];

@@ -270,6 +270,39 @@ Hinterkantenwerte (Massenerhaltung).
   - E387-Messung aus dem Langley LTPT (NASA TM-4062, von Hand übertragen): ΔCl 0,043,
     ΔCd 8 % (XFOIL 0,041 / 12 %).
 
+  Nachtrag 7 (Mehrelement, Spaltklappe):
+  - Diagnose an NACA 2412 + NACA 0012-Klappe (0,3c, Nase bei (0,95; −0,04)), Re 10⁶,
+    240 Panels. Der Nachlauf des Hauptflügels schneidet die Klappe nicht; sein kleinster
+    Abstand zur Klappenkontur ist der Spalt selbst (0,043 an der Hinterkante, 0,07 an der
+    Klappenhinterkante). Daran lag es nicht.
+  - Ursache bei 5° und 10° Klappe: die Startlösung. Die reibungsfreie Geschwindigkeit fällt
+    am letzten Panel vor der Hinterkante zum Staupunktwert der Hinterkante ab (Hauptflügel
+    oben 1,09 → 0,99). Der Startmarsch folgt diesem Abfall, die Grenzschicht löst innerhalb
+    eines Panels ab, der Massendefekt verdoppelt sich. Der Quellsprung kehrt am Nachbarknoten
+    die Randgeschwindigkeit um (u_e ≈ −0,03, H ≈ 2·10⁶); der Newton-Schritt wird dort auf
+    nahezu null begrenzt, die Iteration bleibt bei |R| ≈ 10⁷ stehen. Beim Einzelprofil
+    tritt derselbe Effekt schwächer auf (NACA 2412, 0°: u_e fällt am Nachbarknoten auf 0,6).
+    In der gekoppelten Lösung beseitigt die Verdrängung des Nachlaufs diesen Abfall.
+  - Abhilfe: Der Startmarsch nimmt am Hinterkantenknoten mindestens die Geschwindigkeit
+    des Nachbarknotens. Nur die Startlösung ändert sich, nicht die Gleichungen.
+    Ergebnis: Klappe 5°, 10°, 15°, 20° konvergieren für α = −4…12° bei 240 Panels, 10° auch
+    bei 320 Panels mit gleichen Beiwerten (ΔCL ≤ 0,0002). Nebenwirkung: das Tandem aus zwei
+    NACA 2412 konvergiert jetzt auch bei 240 und 320 Panels für α = 0, 4, 8°.
+  - Klappe 25° konvergiert weiterhin nicht. Die Klappennase hat dort reibungsfrei
+    Cp ≈ −15 bis −18 (bei allen α). Das liegt jenseits dessen, was die Newton-Kopplung beim
+    Einzelprofil schafft (NACA 0012 bei Re 4·10⁵: 14° mit Cp,min −11,5 konvergiert,
+    16° mit −14,7 nicht). Lösungen existieren (mit `--ncrit 3` konvergiert α = 0, 4, 8° mit
+    abgelöster Klappe, Klappen-CD ≈ 0,036; vor der Änderung bei 320 Panels zufällig α = 4,
+    8°), werden aus dem Startmarsch aber nicht erreicht. Bei 20° gibt es zwei Lösungsäste
+    (α ≤ 2°: Klappe abgelöst, Klappen-CD ≈ 0,02; α ≥ 4°: anliegend, ≈ 0,006).
+  - Geprüft und verworfen: (a) Schnittlinien der Quellen durch den Hinterkantenspalt eines
+    anderen Elements ausschließen (möglicher Fehler, aber ohne Wirkung in allen Fällen);
+    (b) zweiter Startmarsch mit den Geschwindigkeiten, die die Startgrenzschichten der
+    anderen Elemente induzieren (20°-Klappe konvergierte danach nicht mehr); (c) Fortsetzung
+    in N_crit von 1–4 aus (schon der Anlauf bei 25° konvergiert nicht aus dem Startmarsch).
+    Eine Finite-Differenzen-Prüfung der Jacobi-Matrix im Mehrelement-Fall zeigte keinen
+    Fehler in den Kopplungsableitungen (Abweichung ≈ 2 % bei ε = 10⁻⁶).
+
   Im Bereich anliegender Strömung ist Newton genauer, bei hohen Anstellwinkeln schlechter
   (zu frühe Ablösung, nicht konvergierte Punkte), deshalb bleibt der bisherige Löser
   Standard. Offen: hohe Anstellwinkel; nicht konvergierte Punkte bei negativen Winkeln

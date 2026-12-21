@@ -1171,6 +1171,42 @@ mod tests {
         }
     }
 
+    /// Slotted flap (NACA 2412 + NACA 0012 flap, 0.3c, 10 deg, leading edge below the
+    /// main trailing edge): the starting march must not separate the layers over the last
+    /// panel at the main-element trailing edge (it induced reversed flow there and the
+    /// Newton iteration stalled).
+    #[test]
+    fn viscous_slotted_flap_converges_below_inviscid_lift() {
+        let main = naca("2412", 200);
+        let flap = transform(&naca("0012", 120), 0.3, 10.0, 0.95, -0.04);
+        let geo = MultiAirfoil::from_contours("main+flap", vec![main, flap]).unwrap();
+        let solver = MultiPanelSolver::new(geo.repanel_for_coupling(240).unwrap()).unwrap();
+        let cond = OperatingConditions {
+            reynolds: 1e6,
+            ..Default::default()
+        };
+        let alphas = [0.0, 4.0, 8.0];
+        let res = solver.sweep_viscous(&alphas, &cond).unwrap();
+        for (r, &al) in res.iter().zip(&alphas) {
+            assert!(r.converged, "alpha {al}");
+            let inv = solver.solve_alpha(al, 0.0);
+            assert!(
+                r.cl < inv.cl && r.cl > 0.9 * inv.cl,
+                "alpha {al}: {} vs {}",
+                r.cl,
+                inv.cl
+            );
+            assert!(r.cd > 0.005 && r.cd < 0.03, "alpha {al}: CD {}", r.cd);
+            assert!(
+                r.elements[1].cl > 0.05,
+                "alpha {al}: flap Cl {}",
+                r.elements[1].cl
+            );
+        }
+        // Started cold (no continuation), as for a single operating point
+        assert!(solver.solve_viscous(4.0, &cond).unwrap().converged);
+    }
+
     #[test]
     fn distant_elements_decouple() {
         let a = naca("0012", 160);

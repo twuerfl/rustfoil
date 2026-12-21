@@ -15,7 +15,7 @@ Stand: 20.12.2026, Commit nach `1b974dc`.
 
 ### Mehrelement viskos
 
-1. **Spaltklappen konvergieren nicht** (NACA 2412 + 0012-Klappe 25°): der Nachlauf des Hauptflügels läuft dicht über die Klappengrenzschicht. Zu prüfen: ob die Nachlauf-Stromlinie die Klappe schneidet oder ihr zu nahe kommt (dann Nachlauf an der Klappe entlangführen oder dort abbrechen); langfristig konfluente Grenzschichten.
+1. **Spaltklappen** (NACA 2412 + 0012-Klappe): 5…20° Klappe konvergieren jetzt (α = −4…12°, 240 und 320 Panels). Ursache war die Startlösung, nicht der Nachlauf: der Startmarsch folgte dem reibungsfreien Geschwindigkeitsabfall am letzten Panel vor der Hinterkante und kehrte am Nachbarknoten die Strömung um (Details in [Newton-Kopplung](docs/newton_coupling.md), Nachtrag 7). Der Nachlauf schneidet die Klappe nicht (kleinster Abstand = Spalt). Dieselbe Änderung lässt auch das Tandem bei 240 und 320 Panels für α = 0, 4, 8° konvergieren. **Offen:** 25° Klappe konvergiert nicht (Klappennase reibungsfrei Cp ≈ −15…−18, Strömungsabriss jenseits dessen, was Newton beim Einzelprofil schafft); bei 20° zwei Lösungsäste (Klappe abgelöst / anliegend); langfristig konfluente Grenzschichten.
 2. **Netzabhängige Konvergenz** beim Tandem: 240 Panels nur α = 4…8°, 320 Panels nicht (bei 320 Panels springt der Staupunkt des vorderen Elements in einer Rückfallstufe auf die Oberseite). Robustheit wie beim Einzelprofil fehlt noch: `hybrid`-ähnlicher Start, Re-Fortsetzung, Nullanker je Element.
 3. **Langsame Konvergenz**, wenn der Umschlagpunkt knotenweise wandert (Tandem: 44 Iterationen, Residuum halbiert sich je Iteration). Zu prüfen: Linearisierung des Umschlagorts im Mehrelement-Fall.
 4. Kein Rückfall für nicht konvergierte Punkte (Beiwerte `NaN`).
