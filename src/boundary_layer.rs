@@ -22,10 +22,13 @@
 //! The one-way `EpplerDirect` mode keeps the empirical Kirchhoff separation model.
 
 use crate::airfoil::{Airfoil, Point2D};
+use crate::compressibility::{MACH_MAX, MachCheck, check_mach};
 use crate::error::{FoilError, Result};
 use crate::panel::{InviscidSolution, PanelSolver};
+use crate::status::{Effort, PointStatus, SolutionInfo, nan_if_null};
 use crate::turbulent::{self, TurbState};
 use serde::{Deserialize, Serialize};
+use std::sync::atomic::AtomicBool;
 
 /// Upper bound for the displacement thickness of the direct march added to the contour.
 const DSTAR_CAP: f64 = 0.08;
@@ -91,7 +94,8 @@ pub enum SolverMode {
     /// Pure Eppler-style sequential one-way boundary layer integration (fastest).
     EpplerDirect,
     /// Simultaneous (Newton) coupling of boundary layer, wake and potential flow, as in
-    /// XFOIL (recommended). Points that do not converge return the `HybridCoupled` result.
+    /// XFOIL (recommended). Points that do not converge return the `HybridCoupled` result
+    /// (see `SolutionInfo` and `OperatingConditions::forbid_fallback`).
     #[default]
     NewtonCoupled,
     /// Pure inviscid potential flow with zero skin friction.
@@ -115,7 +119,8 @@ pub enum PolarType {
 pub struct OperatingConditions {
     /// Reference Reynolds number `Re` (for Type 1: `Re`; for Type 2: `Re * sqrt(Cl)`; for Type 3: `Re * Cl`).
     pub reynolds: f64,
-    /// Freestream Mach number `M`.
+    /// Freestream Mach number `M` (0 to 0.85, see `check_mach`). It corrects the surface
+    /// pressures only; boundary layer, transition and drag are incompressible.
     pub mach: f64,
     /// Critical amplification factor `N_crit` for `e^N` transition (default `9.0` for wind tunnel / clean air).
     pub n_crit: f64,
@@ -127,10 +132,30 @@ pub struct OperatingConditions {
     pub polar_type: PolarType,
     /// Solver coupling mode.
     pub mode: SolverMode,
-    /// Maximum viscous-inviscid coupling iterations (default `60`).
+    /// Maximum iterations of the displacement-body coupling (default `60`). Acts on
+    /// `HybridCoupled` and, in the Newton mode, on its starting solution, its fallback and
+    /// the effective Reynolds number of type 2 and 3 polars; not on the Newton iteration
+    /// (`max_newton_iterations`).
     pub max_iterations: usize,
-    /// Convergence tolerance on `Cl` and `Cd` (default `1e-4`).
+    /// Convergence tolerance of the displacement-body coupling on `Cl` and `Cd` (default
+    /// `1e-4`); the Newton iteration has its own fixed limit.
     pub tolerance: f64,
+    /// Largest number of Newton iterations per attempt of the cascade; `None` (default): 60
+    /// for a single element, 120 for multi-element airfoils, and 30 more for attempts that
+    /// hold the transition at first.
+    #[serde(default)]
+    pub max_newton_iterations: Option<usize>,
+    /// Largest number of iterations (Newton and displacement-body) of all attempts at one
+    /// operating point together, for a target lift of the whole search; `None` (default):
+    /// no limit. A point that reaches it has the status `PointStatus::EffortLimit`.
+    #[serde(default)]
+    pub max_total_iterations: Option<usize>,
+    /// Newton mode: accept only solutions of the equations asked for. Neither the
+    /// displacement-body result nor the modified closure is returned then; a point that
+    /// does not converge has the status `PointStatus::NotConverged` and NaN coefficients.
+    /// The stages of the cascade that end at the actual equations remain.
+    #[serde(default)]
+    pub forbid_fallback: bool,
 }
 
 impl Default for OperatingConditions {
@@ -145,7 +170,23 @@ impl Default for OperatingConditions {
             mode: SolverMode::NewtonCoupled,
             max_iterations: 60,
             tolerance: 1e-4,
+            max_newton_iterations: None,
+            max_total_iterations: None,
+            forbid_fallback: false,
         }
+    }
+}
+
+impl OperatingConditions {
+    /// Error if the conditions lie outside the range of the method.
+    pub(crate) fn check(&self) -> Result<()> {
+        if self.reynolds <= 100.0 && self.mode != SolverMode::Inviscid {
+            return Err(FoilError::InvalidCondition(format!(
+                "Reynolds number must be > 100 (got {})",
+                self.reynolds
+            )));
+        }
+        check_mach(self.mach)
     }
 }
 
@@ -206,33 +247,56 @@ pub struct AeroPointResult {
     pub reynolds_eff: f64,
     pub mach_eff: f64,
     /// Viscous lift coefficient `Cl`.
+    #[serde(deserialize_with = "nan_if_null")]
     pub cl: f64,
     /// Inviscid lift coefficient `Cl_inv`.
     pub cl_inviscid: f64,
     /// Total profile drag coefficient `Cd` (Squire-Young wake momentum defect + separation pressure drag).
+    #[serde(deserialize_with = "nan_if_null")]
     pub cd: f64,
     /// Skin-friction drag coefficient `Cdf`.
+    #[serde(deserialize_with = "nan_if_null")]
     pub cdf: f64,
     /// Pressure (form) drag coefficient `Cdp = Cd - Cdf`.
+    #[serde(deserialize_with = "nan_if_null")]
     pub cdp: f64,
     /// Quarter-chord pitching moment coefficient `Cm_c/4`.
+    #[serde(deserialize_with = "nan_if_null")]
     pub cm: f64,
     /// Flap hinge moment coefficient `Ch` (if a flap is active).
     pub ch: Option<f64>,
     /// Upper surface transition `x/c`.
+    #[serde(deserialize_with = "nan_if_null")]
     pub xtr_top: f64,
     /// Lower surface transition `x/c`.
+    #[serde(deserialize_with = "nan_if_null")]
     pub xtr_bot: f64,
     /// Upper surface separation `x/c`.
+    #[serde(deserialize_with = "nan_if_null")]
     pub xsep_top: f64,
     /// Lower surface separation `x/c`.
+    #[serde(deserialize_with = "nan_if_null")]
     pub xsep_bot: f64,
     /// Glide ratio `Cl / Cd`.
+    #[serde(deserialize_with = "nan_if_null")]
     pub l_over_d: f64,
     /// Number of VII iterations used.
     pub iterations: usize,
-    /// Whether the VII coupling loop met the convergence tolerance.
+    /// Whether the coupling converged: `info.status.is_converged()`, which includes limit
+    /// cycles and the modified closure.
     pub converged: bool,
+    /// Mode and stage of the cascade that produced the values, status, last step, effort.
+    #[serde(default)]
+    pub info: SolutionInfo,
+    /// Target lift coefficient of `solve_viscous_cl` and whether it was reached (within
+    /// `TARGET_CL_TOL`); `None` for a given incidence.
+    #[serde(default)]
+    pub target_cl: Option<f64>,
+    #[serde(default)]
+    pub target_reached: Option<bool>,
+    /// Lowest pressure, critical pressure and largest local Mach number.
+    #[serde(default)]
+    pub mach_check: MachCheck,
     /// Upper and lower boundary layer distributions (optional in lightweight sweeps).
     pub upper_bl: SurfaceBoundaryLayer,
     pub lower_bl: SurfaceBoundaryLayer,
@@ -246,30 +310,99 @@ pub struct AeroPointResult {
     pub cp_y: Vec<f64>,
 }
 
+impl SurfaceBoundaryLayer {
+    /// Surface without a boundary-layer solution.
+    fn empty() -> Self {
+        Self {
+            stations: Vec::new(),
+            x_tr: 1.0,
+            x_sep: 1.0,
+            cd_surface: 0.0,
+            cdf_surface: 0.0,
+            dstar_target: Vec::new(),
+        }
+    }
+}
+
+impl AeroPointResult {
+    /// Point without a solution: coefficients NaN, no boundary layers and pressures.
+    pub(crate) fn without_solution(
+        alpha_deg: f64,
+        cond: &OperatingConditions,
+        cl_inviscid: f64,
+        info: SolutionInfo,
+    ) -> Self {
+        Self {
+            alpha_deg,
+            reynolds_eff: cond.reynolds,
+            mach_eff: cond.mach,
+            cl: f64::NAN,
+            cl_inviscid,
+            cd: f64::NAN,
+            cdf: f64::NAN,
+            cdp: f64::NAN,
+            cm: f64::NAN,
+            ch: None,
+            xtr_top: f64::NAN,
+            xtr_bot: f64::NAN,
+            xsep_top: f64::NAN,
+            xsep_bot: f64::NAN,
+            l_over_d: f64::NAN,
+            iterations: 0,
+            converged: false,
+            info,
+            target_cl: None,
+            target_reached: None,
+            mach_check: MachCheck::default(),
+            upper_bl: SurfaceBoundaryLayer::empty(),
+            lower_bl: SurfaceBoundaryLayer::empty(),
+            cp: Vec::new(),
+            cp_x: Vec::new(),
+            cp_y: Vec::new(),
+        }
+    }
+}
+
+/// Lift tolerance within which `solve_viscous_cl` has reached its target.
+pub const TARGET_CL_TOL: f64 = 2e-4;
+
 impl PanelSolver {
     /// Solve for the viscous-inviscid aerodynamic characteristics at `alpha_deg`.
+    ///
+    /// The result depends on the arguments only. Points of a sweep in the Newton mode
+    /// (`Polar::sweep_alpha`) start from their neighbour and can differ from it near the
+    /// limit of convergence.
     pub fn solve_viscous(
         &self,
         alpha_deg: f64,
         cond: &OperatingConditions,
     ) -> Result<AeroPointResult> {
-        if cond.reynolds <= 100.0 && cond.mode != SolverMode::Inviscid {
-            return Err(FoilError::InvalidCondition(format!(
-                "Reynolds number must be > 100 (got {})",
-                cond.reynolds
-            )));
-        }
+        self.solve_viscous_effort(alpha_deg, cond, &Effort::new(cond, None))
+    }
+
+    /// `solve_viscous` that stops soon after `cancel` is set by another thread (checked
+    /// before every iteration), with the status `PointStatus::Cancelled`.
+    pub fn solve_viscous_cancellable(
+        &self,
+        alpha_deg: f64,
+        cond: &OperatingConditions,
+        cancel: &AtomicBool,
+    ) -> Result<AeroPointResult> {
+        self.solve_viscous_effort(alpha_deg, cond, &Effort::new(cond, Some(cancel)))
+    }
+
+    /// `solve_viscous` counting its iterations in `effort`.
+    pub(crate) fn solve_viscous_effort(
+        &self,
+        alpha_deg: f64,
+        cond: &OperatingConditions,
+        effort: &Effort,
+    ) -> Result<AeroPointResult> {
+        cond.check()?;
 
         let inv0 = self.solve_alpha(alpha_deg, cond.mach);
         if cond.mode == SolverMode::Inviscid {
-            let empty_bl = SurfaceBoundaryLayer {
-                stations: Vec::new(),
-                x_tr: 1.0,
-                x_sep: 1.0,
-                cd_surface: 0.0,
-                cdf_surface: 0.0,
-                dstar_target: Vec::new(),
-            };
+            let empty_bl = SurfaceBoundaryLayer::empty();
             return Ok(AeroPointResult {
                 alpha_deg,
                 reynolds_eff: cond.reynolds,
@@ -288,6 +421,10 @@ impl PanelSolver {
                 l_over_d: 0.0,
                 iterations: 1,
                 converged: true,
+                info: SolutionInfo::new(cond.mode, PointStatus::Converged, f64::NAN),
+                target_cl: None,
+                target_reached: None,
+                mach_check: inv0.mach_check,
                 upper_bl: empty_bl.clone(),
                 lower_bl: empty_bl,
                 cp: inv0.cp,
@@ -297,7 +434,7 @@ impl PanelSolver {
         }
 
         if cond.mode == SolverMode::NewtonCoupled {
-            return crate::newton::solve_viscous(self, alpha_deg, cond);
+            return crate::newton::solve_viscous(self, alpha_deg, cond, effort);
         }
 
         let n = self.n_nodes;
@@ -333,8 +470,13 @@ impl PanelSolver {
         let mut last_lower_bl = None;
         let mut re_eff = cond.reynolds;
         let mut mach_eff = cond.mach;
+        let mut mach_held = false;
+        let mut last_step = f64::NAN;
 
         for iter in 1..=max_iter {
+            if !effort.step() {
+                break;
+            }
             iter_used = iter;
 
             // Compute effective Reynolds and Mach numbers for Type 1, Type 2, or Type 3 polars
@@ -347,7 +489,8 @@ impl PanelSolver {
                 PolarType::Type2 => {
                     let s_cl = cl_mag.sqrt();
                     re_eff = (cond.reynolds / s_cl).clamp(5_000.0, 1e9);
-                    mach_eff = (cond.mach / s_cl).clamp(0.0, 0.85);
+                    mach_eff = (cond.mach / s_cl).clamp(0.0, MACH_MAX);
+                    mach_held = cond.mach / s_cl > MACH_MAX;
                 }
                 PolarType::Type3 => {
                     re_eff = (cond.reynolds / cl_mag).clamp(5_000.0, 1e9);
@@ -466,6 +609,7 @@ impl PanelSolver {
                 dstar_residual = dstar_residual.max((new_dstar[i] - dstar[i]).abs());
                 dstar[i] += omega * (new_dstar[i] - dstar[i]);
             }
+            last_step = dstar_residual;
 
             let displaced_pts: Vec<Point2D> = (0..n)
                 .map(|i| {
@@ -513,8 +657,19 @@ impl PanelSolver {
             }
         }
 
-        let upper_bl = last_upper_bl.unwrap();
-        let lower_bl = last_lower_bl.unwrap();
+        let stopped = if converged { None } else { effort.stopped() };
+        let (Some(upper_bl), Some(lower_bl)) = (last_upper_bl, last_lower_bl) else {
+            // Stopped before the first iteration
+            let mut info = SolutionInfo::new(
+                cond.mode,
+                stopped.unwrap_or(PointStatus::NotConverged),
+                last_step,
+            );
+            info.total_iterations = effort.used();
+            return Ok(AeroPointResult::without_solution(
+                alpha_deg, cond, inv0.cl, info,
+            ));
+        };
 
         let coupled = cond.mode == SolverMode::HybridCoupled;
         let (mut cl, mut cd, mut cdf, mut cdp, mut cm, mut ch) = combine_viscous_forces(
@@ -525,6 +680,7 @@ impl PanelSolver {
             &lower_bl,
             coupled,
         );
+        let mut limit_cycle = false;
         const AVG_WINDOW: usize = 12;
         if coupled && !converged && history.len() >= 2 * AVG_WINDOW {
             let tail = &history[history.len() - AVG_WINDOW..];
@@ -547,8 +703,16 @@ impl PanelSolver {
             let spread = |f: fn(&Forces) -> f64, m: f64| {
                 tail.iter().map(|h| (f(h) - m).abs()).fold(0.0, f64::max)
             };
-            converged = spread(|h| h.0, cl) < CYCLE_TOL_CL && spread(|h| h.1, cd) < 0.05 * cd;
+            limit_cycle = spread(|h| h.0, cl) < CYCLE_TOL_CL && spread(|h| h.1, cd) < 0.05 * cd;
         }
+        let status = match (converged, stopped) {
+            (true, _) => PointStatus::Converged,
+            (false, Some(reason)) => reason,
+            (false, None) if limit_cycle => PointStatus::LimitCycle,
+            (false, None) => PointStatus::NotConverged,
+        };
+        let mut info = SolutionInfo::new(cond.mode, status, last_step);
+        info.total_iterations = effort.used();
 
         let l_over_d = if cd > 1e-9 { cl / cd } else { 0.0 };
 
@@ -569,7 +733,11 @@ impl PanelSolver {
             xsep_bot: lower_bl.x_sep,
             l_over_d,
             iterations: iter_used,
-            converged,
+            converged: status.is_converged(),
+            info,
+            target_cl: None,
+            target_reached: None,
+            mach_check: current_inv.mach_check.with_clamped_mach(mach_held),
             upper_bl,
             lower_bl,
             cp: current_inv.cp,
@@ -578,25 +746,52 @@ impl PanelSolver {
         })
     }
 
-    /// Solve for a specified target viscous lift coefficient `Cl`.
+    /// Solve for a specified target viscous lift coefficient `Cl`. If it is not reached (for
+    /// example above the maximum lift), the last point of the search is returned with
+    /// `target_reached = Some(false)`.
     pub fn solve_viscous_cl(
         &self,
         target_cl: f64,
         cond: &OperatingConditions,
     ) -> Result<AeroPointResult> {
+        self.solve_viscous_cl_effort(target_cl, cond, &Effort::new(cond, None))
+    }
+
+    /// `solve_viscous_cl` with a cancellation flag (see `solve_viscous_cancellable`).
+    pub fn solve_viscous_cl_cancellable(
+        &self,
+        target_cl: f64,
+        cond: &OperatingConditions,
+        cancel: &AtomicBool,
+    ) -> Result<AeroPointResult> {
+        self.solve_viscous_cl_effort(target_cl, cond, &Effort::new(cond, Some(cancel)))
+    }
+
+    /// `solve_viscous_cl` counting the iterations of the whole search in `effort`.
+    pub(crate) fn solve_viscous_cl_effort(
+        &self,
+        target_cl: f64,
+        cond: &OperatingConditions,
+        effort: &Effort,
+    ) -> Result<AeroPointResult> {
+        cond.check()?;
         let mut alpha = self.alpha_for_target_cl(target_cl, cond.mach);
-        let mut last_res = self.solve_viscous(alpha, cond)?;
+        let mut last_res = self.solve_viscous_effort(alpha, cond, effort)?;
 
         for _ in 0..8 {
             let err = target_cl - last_res.cl;
-            if err.abs() < 2e-4 {
+            // A point without a solution (NaN) gives no direction for the next one
+            if err.abs() < TARGET_CL_TOL || !err.is_finite() || effort.stopped().is_some() {
                 break;
             }
             // Secant / quasi-Newton step using ~0.105 / deg lift slope
             alpha = (alpha + err / 0.105).clamp(-20.0, 22.0);
-            last_res = self.solve_viscous(alpha, cond)?;
+            last_res = self.solve_viscous_effort(alpha, cond, effort)?;
         }
 
+        last_res.target_cl = Some(target_cl);
+        last_res.target_reached =
+            Some(last_res.converged && (target_cl - last_res.cl).abs() < TARGET_CL_TOL);
         Ok(last_res)
     }
 }

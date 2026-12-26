@@ -21,6 +21,10 @@ cargo run --release -- polar --naca E387 --re 300000 --polar-type 2 --flap-deg 5
 cargo run --release -- polar --dat mein_profil.dat --re 500000 --format csv --output polare.csv
 ```
 
+Jeder verlangte Winkel ergibt eine Zeile, auch wenn der Punkt keine Lösung hat (Beiwerte dann `NaN`). Die letzten Spalten der Tabelle nennen den Modus, der die Werte geliefert hat, und den Status; CSV und JSON enthalten zusätzlich Kaskadenstufe, letzten Schritt, Gesamtaufwand und die Mach-Prüfung (siehe [Status und Aufwand](#status-und-aufwand)).
+
+Im Newton-Modus startet jeder Punkt einer Polare vom Nachbarpunkt; nahe der Konvergenzgrenze hängt das Ergebnis deshalb von der Winkelliste ab. Einzelpunkte (`point`) hängen nur von ihren eigenen Eingaben ab.
+
 ## Einzelpunkt-Analyse inkl. Grenzschicht- & $C_p(x)$-Export
 ```bash
 cargo run --release -- point --naca SD7037 --alpha 3.0 --re 500000 --flap-deg 5.0 --output sd7037_bl.json --cp sd7037_cp.txt
@@ -42,6 +46,43 @@ Mit `--re` (experimentell) werden Grenzschicht und Nachlauf jedes Elements simul
 ```bash
 cargo run --release -- multi --dat tandem.dat --chord 1 --panels 160 --re 1e6 -a 0,2,4,6,8
 ```
+
+## Status und Aufwand
+
+`polar`, `point` und `multi` geben an, wie ein Punkt zustande kam, zum Beispiel `newton start/free: converged` oder `hybrid displacement-body: converged` (Modus, Stufe der Rückfallkaskade / Versuch: Status). In der Bibliothek steht dasselbe im Feld `info` (`SolutionInfo`) von `AeroPointResult`, `PolarRow` und `MultiViscousResult`.
+
+| Status | Bedeutung |
+| :--- | :--- |
+| `converged` | konvergiert, Gleichungen wie verlangt |
+| `limit-cycle` | nur `hybrid`: kleiner Grenzzyklus, Werte sind der Median der letzten Iterationen |
+| `modified-closure` | Newton konvergiert, aber mit halbierter Schubspannung am Umschlag (letzte Stufe der Kaskade) |
+| `not-converged` | keine Lösung; letzte Iterierte von `hybrid` oder `NaN` |
+| `effort-limit` | `--max-total-iterations` erreicht; Werte wie bei `not-converged`, ein vorher fertiges `hybrid`-Ergebnis wird zurückgegeben |
+| `cancelled` | vom aufrufenden Programm abgebrochen (nur Bibliothek, Funktionen `…_cancellable`) |
+| `failed` | Punkt endete mit einem Fehler (nur in Polaren) |
+
+Das ältere Feld `converged` ist bei den ersten drei Werten `true`.
+
+| Stufe | Bedeutung |
+| :--- | :--- |
+| `neighbour` | Fortsetzung vom Nachbarpunkt einer Polare |
+| `start` | direkt am Punkt gestartet (`hybrid`-Grenzschicht, Mehrelement: lokaler Marsch) |
+| `zero-incidence` | α-Fortsetzung von 0° |
+| `reynolds` | Fortsetzung von einer größeren Reynoldszahl (nur unter 10⁶) |
+| `weak-transition-shear` | halbierte Schubspannung am Umschlag |
+| `displacement-body` | Rückfall auf `hybrid` |
+
+Versuche: `free` (Umschlag frei), `held-transition` (Umschlag anfangs festgehalten), `homotopy` (Fortsetzung in den Umschlagparametern).
+
+| Option | Wirkung |
+| :--- | :--- |
+| `--no-fallback` | nur Newton-Lösungen der verlangten Gleichungen; sonst `NaN` mit Status statt `hybrid`-Ergebnis oder veränderter Schließung |
+| `--max-newton-iterations N` | Newton-Iterationen je Versuch (Standard 60, mit festgehaltenem Umschlag 90; Mehrelement 120 / 150) |
+| `--max-total-iterations N` | Iterationen (Newton und `hybrid`) aller Versuche eines Punktes zusammen (Standard: unbegrenzt) |
+
+Zur Größenordnung: konvergierende Punkte in anliegender Strömung brauchen meist 10–100 Iterationen insgesamt, Punkte, die die Kaskade durchlaufen, 500–4500.
+
+`point` und `multi` (bei `--mach` > 0) nennen außerdem den kleinsten Druckbeiwert, den kritischen Druckbeiwert und die größte lokale Machzahl mit der Einstufung `subcritical`, `supercritical` oder `clamped` (eine Begrenzung der Karman-Tsien-Korrektur greift). Machzahlen außerhalb 0…0,85 werden mit einer Fehlermeldung abgelehnt.
 
 ## Diagnose-Umgebungsvariablen (Newton-Modus)
 

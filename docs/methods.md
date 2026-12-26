@@ -13,7 +13,7 @@
    - Panelverfahren mit linear verteilter Wirbelbelegung (Stromfunktionsformulierung) mit Kutta-Bedingung und Hinterkanten-Spaltpanel (Wirbel + Quelle) für stumpfe Hinterkanten, gelöst über **`faer`** (`PartialPivLu`).
    - Rückkopplung der Grenzschicht über einen **Verdrängungskörper**: die geglättete Verdrängungsdicke $\delta^*$ wird entlang der Normalen auf die Kontur addiert und die Potentialströmung neu gelöst (unterrelaxierte Fixpunkt-Iteration mit adaptiver Relaxation, gedämpftem Ablösepunkt und nach einigen Iterationen eingefrorenem Umschlagpunkt). Die viskose Auftriebs- und Momentenminderung ergibt sich so direkt aus der Kutta-Bedingung am Verdrängungskörper.
    - **Halb-inverse Grenzschicht im abgelösten Gebiet** (Carter / Le Balleur): stromauf der Ablösung direkt (u_e vorgegeben), ab $H = 2{,}5$ (lokale Umschaltung wie in XFOIL; bei Hinterkantenablösung bereits 0,05c davor) bis zur Hinterkante invers ($\delta^*$ vorgegeben, u_e berechnet; in starker Ablösung wird $H \le 6$ gehalten); $\delta^*$ wird mit der Carter-Regel $\delta^*_{neu} = \delta^*\,u_{e,GS}/u_{e,inv}$ nachgeführt. Der Nachlauf wird über die Hinterkanten-Basisquelle plus Senkenpanels für das Abklingen der Nachlauf-Verdrängungsdicke abgebildet. Auftriebs- und Momentenverlust bei Hinterkantenablösung bis in den Stall ergeben sich damit direkt aus der gekoppelten Lösung (kein empirischer Kirchhoff-Faktor mehr; dieser bleibt nur im einseitigen Modus `EpplerDirect`).
-   - **Karman-Tsien**-Kompressibilitätskorrektur für Unterschall-Machzahlen.
+   - **Karman-Tsien**-Kompressibilitätskorrektur der Oberflächendrücke für Unterschall-Machzahlen (Grenzschicht und Widerstand inkompressibel), mit Meldung bei Überschreiten des kritischen Drucks.
    - **Ruderausschläge (Flaps)**: Beliebige Scharnierposition $(x/c, y/t)$ und Klappenwinkel $\delta_f$ mit glatter $C^1$-Hermite-Spaltabrundung (`seal_arc_ext`), gezielter Panel-Verdichtung am Knick und Berechnung des Ruderscharniermoments $C_h$.
 
 ## Lösermodi
@@ -22,7 +22,7 @@
 
 | Modus | Verfahren |
 | :--- | :--- |
-| `newton` (Standard, `NewtonCoupled`) | Simultane Newton-Kopplung von Grenzschicht, Nachlauf und Potentialströmung wie in XFOIL ([Newton-Kopplung](newton_coupling.md)); laminare Schließung an XFOIL-Ausgaben kalibriert. Polaren werden von Punkt zu Punkt fortgesetzt. Konvergiert ein Punkt nicht, wird das Ergebnis von `hybrid` zurückgegeben (mit dessen Konvergenzflag). |
+| `newton` (Standard, `NewtonCoupled`) | Simultane Newton-Kopplung von Grenzschicht, Nachlauf und Potentialströmung wie in XFOIL ([Newton-Kopplung](newton_coupling.md)); laminare Schließung an XFOIL-Ausgaben kalibriert. Polaren werden von Punkt zu Punkt fortgesetzt. Konvergiert ein Punkt nicht, wird das Ergebnis von `hybrid` zurückgegeben (mit dessen Konvergenzflag; `info` nennt Modus, Kaskadenstufe und Status, `forbid_fallback` verbietet den Rückfall). |
 | `hybrid` (`HybridCoupled`) | Verdrängungskörper-Kopplung wie oben beschrieben; etwa 20-mal schneller, aber ungenauer |
 | `eppler` | Einseitige Grenzschicht-Integration ohne Rückkopplung |
 | `inviscid` | Reines Panelverfahren |

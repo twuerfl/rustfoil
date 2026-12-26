@@ -6,6 +6,7 @@
 //! powered by `faer`.
 
 use crate::airfoil::{Airfoil, Point2D};
+use crate::compressibility::{KarmanTsien, MachCheck};
 use crate::error::Result;
 use faer::Mat;
 use faer::linalg::solvers::{PartialPivLu, Solve};
@@ -128,6 +129,9 @@ pub struct InviscidSolution {
     pub cm_c4: f64,
     /// Inviscid flap hinge moment coefficient `Ch` (if a flap is defined on the airfoil).
     pub ch: Option<f64>,
+    /// Lowest pressure, critical pressure and largest local Mach number.
+    #[serde(default)]
+    pub mach_check: MachCheck,
 }
 
 impl PanelSolver {
@@ -277,6 +281,8 @@ impl PanelSolver {
     }
 
     /// Evaluate the inviscid flow at a given angle of attack `alpha_deg` and Mach number.
+    /// A Mach number outside the valid range (`check_mach`) is held at its limit and reported
+    /// in `InviscidSolution::mach_check`.
     pub fn solve_alpha(&self, alpha_deg: f64, mach: f64) -> InviscidSolution {
         let alpha_rad = alpha_deg.to_radians();
         let (sin_a, cos_a) = alpha_rad.sin_cos();
@@ -312,19 +318,13 @@ impl PanelSolver {
     /// Construct pressure coefficients, stagnation point, Cl, Cm_c/4, and flap Ch from `gamma`.
     pub fn build_solution(&self, alpha_deg: f64, mach: f64, gamma: Vec<f64>) -> InviscidSolution {
         let n = self.n_nodes;
-        let m_clamped = mach.clamp(0.0, 0.85);
-        let beta = (1.0 - m_clamped * m_clamped).sqrt();
-        let kt_factor = 0.5 * m_clamped * m_clamped / (1.0 + beta);
-
+        let correction = KarmanTsien::new(mach);
         let mut cp = vec![0.0; n];
+        let mut cp_inc_min = f64::INFINITY;
         for i in 0..n {
             let cp_inc = 1.0 - gamma[i] * gamma[i];
-            // Karman-Tsien compressibility correction
-            cp[i] = if m_clamped > 1e-4 {
-                cp_inc / (beta + kt_factor * cp_inc).max(0.15)
-            } else {
-                cp_inc
-            };
+            cp_inc_min = cp_inc_min.min(cp_inc);
+            cp[i] = correction.cp(cp_inc);
         }
 
         let (stag_index, stag_s) = front_stagnation(&self.airfoil, &gamma);
@@ -379,6 +379,7 @@ impl PanelSolver {
             cl,
             cm_c4,
             ch,
+            mach_check: correction.check(cp_inc_min),
         }
     }
 }

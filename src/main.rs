@@ -2,10 +2,10 @@
 
 //! Command-line interface for `rustfoil`.
 
-use clap::{Parser, Subcommand, ValueEnum};
+use clap::{Args, Parser, Subcommand, ValueEnum};
 use rustfoil::{
-    Airfoil, FlapSpec, MultiAirfoil, MultiPanelSolver, OperatingConditions, PanelSolver, Polar,
-    PolarType, Result, SolverMode, builtin_airfoil, twelve_benchmark_airfoils,
+    Airfoil, FlapSpec, MachCheck, MultiAirfoil, MultiPanelSolver, OperatingConditions, PanelSolver,
+    Polar, PolarType, Result, SolverMode, builtin_airfoil, check_mach, twelve_benchmark_airfoils,
 };
 use std::fs;
 use std::path::PathBuf;
@@ -49,6 +49,46 @@ enum CliFormat {
     Xfoil,
     Csv,
     Json,
+}
+
+/// Limits of the viscous solution of every operating point
+#[derive(Args, Clone, Copy, Debug)]
+struct SolutionLimits {
+    /// Accept Newton solutions of the actual equations only: no displacement-body result and
+    /// no modified closure for points that do not converge (their coefficients are NaN)
+    #[arg(long)]
+    no_fallback: bool,
+
+    /// Largest number of Newton iterations per attempt [default: 60 to 90, multi-element 120 to 150]
+    #[arg(long)]
+    max_newton_iterations: Option<usize>,
+
+    /// Largest number of iterations of all attempts at one point together [default: none]
+    #[arg(long)]
+    max_total_iterations: Option<usize>,
+}
+
+impl SolutionLimits {
+    /// Default operating conditions with these limits.
+    fn conditions(self) -> OperatingConditions {
+        OperatingConditions {
+            forbid_fallback: self.no_fallback,
+            max_newton_iterations: self.max_newton_iterations,
+            max_total_iterations: self.max_total_iterations,
+            ..Default::default()
+        }
+    }
+}
+
+/// Lowest pressure against the critical one, as one line of text.
+fn mach_check_text(check: &MachCheck) -> String {
+    let critical = check
+        .cp_critical
+        .map_or("-".to_string(), |c| format!("{c:.4}"));
+    format!(
+        "Cp min {:.4}, critical {critical}, largest local Mach {:.3}: {}",
+        check.cp_min, check.mach_local_max, check.status
+    )
 }
 
 #[derive(Subcommand, Debug)]
@@ -119,6 +159,9 @@ enum Commands {
         #[arg(long, default_value_t = 0.5)]
         hinge_y: f64,
 
+        #[command(flatten)]
+        limits: SolutionLimits,
+
         /// Output format (xfoil, csv, json)
         #[arg(short, long, value_enum, default_value_t = CliFormat::Xfoil)]
         format: CliFormat,
@@ -165,6 +208,9 @@ enum Commands {
         /// Flap hinge x/c
         #[arg(long, default_value_t = 0.75)]
         hinge_x: f64,
+
+        #[command(flatten)]
+        limits: SolutionLimits,
 
         /// Export full station-by-station Cp & boundary layer JSON to file
         #[arg(short, long)]
@@ -250,6 +296,9 @@ enum Commands {
         #[arg(long, default_value_t = 1.0)]
         xtr_bot: f64,
 
+        #[command(flatten)]
+        limits: SolutionLimits,
+
         /// Write the pressure distribution (columns element, x, y, Cp) of the last angle
         #[arg(long)]
         cp: Option<PathBuf>,
@@ -319,6 +368,7 @@ fn main() -> Result<()> {
             flap_deg,
             hinge_x,
             hinge_y,
+            limits,
             format,
             output,
         } => {
@@ -345,7 +395,7 @@ fn main() -> Result<()> {
                 xtr_lower: xtr_bot,
                 polar_type: ptype,
                 mode: mode.into(),
-                ..Default::default()
+                ..limits.conditions()
             };
 
             let polar = Polar::sweep_alpha(&foil, &cond, alpha_start, alpha_end, alpha_step)?;
@@ -374,6 +424,7 @@ fn main() -> Result<()> {
             ncrit,
             flap_deg,
             hinge_x,
+            limits,
             output,
             cp,
             mode,
@@ -392,7 +443,7 @@ fn main() -> Result<()> {
                 mach,
                 n_crit: ncrit,
                 mode: mode.into(),
-                ..Default::default()
+                ..limits.conditions()
             };
 
             let res = solver.solve_viscous(alpha, &cond)?;
@@ -422,14 +473,10 @@ fn main() -> Result<()> {
                 res.xtr_bot, res.xsep_bot
             );
             println!(
-                "Status    : {} ({} iterations)",
-                if res.converged {
-                    "Converged"
-                } else {
-                    "Max iterations reached"
-                },
-                res.iterations
+                "Status    : {} ({} iterations, last step {:.1e}, {} iterations in all attempts)",
+                res.info, res.iterations, res.info.last_step, res.info.total_iterations
             );
+            println!("Mach      : {}", mach_check_text(&res.mach_check));
 
             if let Some(path) = output {
                 // Coordinates of the Cp nodes (the solver's panelling, which in the Newton
@@ -552,9 +599,11 @@ fn main() -> Result<()> {
             ncrit,
             xtr_top,
             xtr_bot,
+            limits,
             cp,
             output,
         } => {
+            check_mach(mach)?;
             let mut geo = MultiAirfoil::from_file(&dat)?;
             if let Some(c) = chord {
                 geo.ref_chord = c;
@@ -582,7 +631,7 @@ fn main() -> Result<()> {
                     n_crit: ncrit,
                     xtr_upper: xtr_top,
                     xtr_lower: xtr_bot,
-                    ..Default::default()
+                    ..limits.conditions()
                 };
                 let results = solver.sweep_viscous(&alpha, &cond)?;
                 let header: String = (0..n_el)
@@ -597,7 +646,7 @@ fn main() -> Result<()> {
                     })
                     .collect();
                 println!(
-                    "{:>7} {:>8} {:>8} {:>8} {:>4}{header}",
+                    "{:>7} {:>8} {:>8} {:>8} {:>4}{header}  status",
                     "alpha", "CL", "CD", "CM", "conv"
                 );
                 for r in &results {
@@ -612,13 +661,23 @@ fn main() -> Result<()> {
                         })
                         .collect();
                     println!(
-                        "{:7.2} {:8.4} {:8.5} {:8.4} {:>4}{per}",
+                        "{:7.2} {:8.4} {:8.5} {:8.4} {:>4}{per}  {}",
                         r.alpha_deg,
                         r.cl,
                         r.cd,
                         r.cm,
-                        if r.converged { "y" } else { "n" }
+                        if r.converged { "y" } else { "n" },
+                        r.info
                     );
+                }
+                if mach > 0.0 {
+                    for r in &results {
+                        println!(
+                            "alpha {:.2}: {}",
+                            r.alpha_deg,
+                            mach_check_text(&r.mach_check)
+                        );
+                    }
                 }
                 if let Some(last) = results.last() {
                     if let Some(path) = cp {
@@ -652,6 +711,9 @@ fn main() -> Result<()> {
                     .map(|e| format!("  {:8.4}", e.cl))
                     .collect();
                 println!("{a:7.2} {:8.4} {:8.4}{per}", sol.cl, sol.cm);
+                if mach > 0.0 {
+                    println!("        {}", mach_check_text(&sol.mach_check));
+                }
                 last = Some(sol);
             }
             if let (Some(path), Some(sol)) = (cp, last) {

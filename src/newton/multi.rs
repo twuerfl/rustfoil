@@ -6,20 +6,23 @@
 //! elements together with the same step control as for a single element. Wakes do not
 //! merge with the boundary layers of downstream elements (no confluent layers).
 
+use super::cache::CachedMultiSolver;
 use super::cascade::{
     CTAU_TR_WEAK, HOMOTOPY_STEPS, RE_CONT_FACTOR, RE_CONT_MIN, homotopy_params, re_continuation,
 };
 use super::iteration::{
-    CYCLE_DAMPING, CYCLE_TOL, FREEZE_MAX, MAX_NEWTON, NEWTON_TOL, RLX_MIN, TR_HALVINGS,
+    CYCLE_DAMPING, CYCLE_TOL, FREEZE_MAX, MAX_NEWTON, NEWTON_TOL, RLX_MIN, TR_HALVINGS, attempt,
 };
 use super::result::{squire_young, surfaces};
-use super::start::wake_nodes;
 use super::*;
 use crate::bordered_lu::{BorderedLu, BorderedMatrix};
-use crate::boundary_layer::OperatingConditions;
+use crate::boundary_layer::{OperatingConditions, SolverMode};
+use crate::compressibility::MachCheck;
 use crate::multi::{ElementViscousResult, MultiPanelSolver, MultiViscousResult};
+use crate::status::{CascadeStage, PointStatus, SolutionInfo};
 use faer::Mat;
 use faer::linalg::solvers::{PartialPivLu, Solve};
+use std::cell::RefCell;
 
 /// Iterations of the multi-element Newton loop (the coupling between the elements slows
 /// convergence somewhat).
@@ -50,6 +53,9 @@ pub(crate) struct MultiNewtonSolution {
     pub elements: Vec<NewtonSolution>,
     pub converged: bool,
     pub iterations: usize,
+    /// Last step and attempt, as in `NewtonSolution`.
+    pub last_step: f64,
+    pub attempt: NewtonAttempt,
     pub state: MultiNewtonState,
 }
 
@@ -167,18 +173,18 @@ impl<'a> MultiStart<'a> {
 }
 
 /// Solve the coupled problem of all elements at `alpha_deg` from the starting solution
-/// `start`.
-pub(crate) fn solve_multi(
-    solver: &MultiPanelSolver,
+/// `start`. Every iteration is counted in `effort`, which can stop the solution.
+fn solve_multi(
+    solver: &CachedMultiSolver,
     alpha_deg: f64,
     p: Params,
     xtr: [f64; 2],
     start: MultiStart<'_>,
     freeze: bool,
+    effort: &Effort,
 ) -> MultiNewtonSolution {
-    let els = &solver.geometry.elements;
-    let n_wake: Vec<usize> = els.iter().map(|e| wake_nodes(e.points.len())).collect();
-    let inters = solver.interactions(alpha_deg, &n_wake);
+    let els = &solver.solver.geometry.elements;
+    let inters = solver.interactions(alpha_deg);
     let mut systems = Vec::with_capacity(els.len());
     let (mut x_off, mut m_off) = (0, 0);
     for (e, inter) in els.iter().zip(inters) {
@@ -214,16 +220,20 @@ pub(crate) fn solve_multi(
     let debug = std::env::var("RUSTFOIL_NEWTON_DEBUG").is_ok();
     let mut converged = false;
     let mut iterations = 0;
+    let mut last_step = f64::NAN;
     let mut r_hist: Vec<f64> = Vec::new();
     let mut frozen = freeze;
     // Transition step control of every element
     let mut tr_moves = vec![TransitionMoves::default(); systems.len()];
-    let max_it = if frozen {
+    let max_it = effort.max_newton.unwrap_or(if frozen {
         MAX_NEWTON_MULTI + FREEZE_MAX
     } else {
         MAX_NEWTON_MULTI
-    };
+    });
     for it in 1..=max_it {
+        if !effort.step() {
+            break;
+        }
         iterations = it;
         let mut res = vec![0.0; dim];
         let mut jac = BorderedMatrix::zeros(&dense);
@@ -269,6 +279,7 @@ pub(crate) fn solve_multi(
             .iter()
             .map(|s| s.update_norm(&dx[slice(s)], &dmg, rlx))
             .fold(0.0_f64, f64::max);
+        last_step = nrm;
         if debug {
             let imax = (0..dim)
                 .max_by(|&a, &b| res[a].abs().total_cmp(&res[b].abs()))
@@ -409,6 +420,7 @@ pub(crate) fn solve_multi(
             p.re
         );
     }
+    effort.last_step.set(last_step);
     let elements: Vec<NewtonSolution> = systems
         .iter()
         .map(|s| s.solution(alpha_deg, converged, iterations))
@@ -423,175 +435,210 @@ pub(crate) fn solve_multi(
         elements,
         converged,
         iterations,
+        last_step,
+        attempt: attempt(freeze),
         state,
     }
 }
 
-/// Free transition first, then with the transition held at first.
-fn run(
-    solver: &MultiPanelSolver,
+/// Fallback cascade of one operating point of a multi-element airfoil.
+struct Cascade<'a> {
+    solver: CachedMultiSolver<'a>,
     alpha: f64,
-    p: Params,
+    cond: &'a OperatingConditions,
+    /// Forced transition x of the upper and lower surfaces.
     xtr: [f64; 2],
-    start: MultiStart<'_>,
-) -> Option<MultiNewtonSolution> {
-    [false, true]
-        .into_iter()
-        .map(|f| solve_multi(solver, alpha, p, xtr, start, f))
-        .find(|s| s.converged)
-}
-
-/// Solution without a neighbouring state (local march).
-fn fresh(
-    solver: &MultiPanelSolver,
-    alpha: f64,
-    p: Params,
-    xtr: [f64; 2],
-) -> Option<MultiNewtonSolution> {
-    run(solver, alpha, p, xtr, MultiStart::March)
+    effort: &'a Effort<'a>,
+    /// Last iterate of the first attempt if it failed, for diagnosis of points that do not
+    /// converge.
+    first_failed: RefCell<Option<MultiNewtonSolution>>,
 }
 
 /// Smallest incidence step [deg] of the continuation between operating points.
 const CONT_STEP_MIN: f64 = 0.25;
 
-/// Solution at `alpha` from the converged `state`; too large steps are halved down to
-/// `CONT_STEP_MIN`.
-fn continuation(
-    solver: &MultiPanelSolver,
-    p: Params,
-    xtr: [f64; 2],
-    state: &MultiNewtonState,
-    alpha: f64,
-) -> Option<MultiNewtonSolution> {
-    if let Some(sol) = run(solver, alpha, p, xtr, MultiStart::Previous(state)) {
-        return Some(sol);
-    }
-    if (alpha - state.alpha).abs() <= CONT_STEP_MIN {
-        return None;
-    }
-    let mid = continuation(solver, p, xtr, state, 0.5 * (state.alpha + alpha))?;
-    continuation(solver, p, xtr, &mid.state, alpha)
-}
-
-/// Converged solution at `alpha`: from `prev` by continuation if given, else without a
-/// neighbouring state (`fresh`); if that fails, by continuation from zero incidence.
-fn solve_point(
-    solver: &MultiPanelSolver,
-    alpha: f64,
-    p: Params,
-    xtr: [f64; 2],
-    prev: Option<&MultiNewtonState>,
-) -> Option<MultiNewtonSolution> {
-    prev.and_then(|st| continuation(solver, p, xtr, st, alpha))
-        .or_else(|| fresh(solver, alpha, p, xtr))
-        .or_else(|| {
-            if alpha.abs() < CONT_STEP_MIN || prev.is_some() {
+impl Cascade<'_> {
+    /// Free transition first, then with the transition held at first.
+    fn run(&self, alpha: f64, p: Params, start: MultiStart<'_>) -> Option<MultiNewtonSolution> {
+        for freeze in [false, true] {
+            // The first attempt also provides the iterate of a failed point
+            let first = self.first_failed.borrow().is_none();
+            if !first && self.effort.stopped().is_some() {
                 return None;
             }
-            let anchor = fresh(solver, 0.0, p, xtr)?;
-            continuation(solver, p, xtr, &anchor.state, alpha)
-        })
-}
-
-/// `solve_point` with the parameters at homotopy end (`homotopy_params` with `t = 1`); if
-/// that fails, from the solution at `t = 0` (no laminar-separation amplification, mild
-/// transition shear stress) in the steps `HOMOTOPY_STEPS`, as for a single element.
-#[allow(clippy::too_many_arguments)]
-fn solve_homotopy(
-    solver: &MultiPanelSolver,
-    alpha: f64,
-    re: f64,
-    n_crit: f64,
-    ctau_scale: f64,
-    xtr: [f64; 2],
-    prev: Option<&MultiNewtonState>,
-) -> Option<MultiNewtonSolution> {
-    let p = |t: f64| homotopy_params(re, n_crit, t, ctau_scale);
-    solve_point(solver, alpha, p(1.0), xtr, prev).or_else(|| {
-        let mut sol = solve_point(solver, alpha, p(0.0), xtr, prev)?;
-        for &t in HOMOTOPY_STEPS.iter() {
-            sol = run(solver, alpha, p(t), xtr, MultiStart::Previous(&sol.state))?;
+            let sol = solve_multi(&self.solver, alpha, p, self.xtr, start, freeze, self.effort);
+            if sol.converged {
+                return Some(sol);
+            }
+            if first {
+                self.first_failed.replace(Some(sol));
+            }
         }
-        Some(sol)
-    })
-}
+        None
+    }
 
-/// Fallback cascade of a multi-element operating point, as for a single element (see
-/// `cascade::point`): the actual parameters with the homotopy in the transition parameters
-/// (`solve_homotopy`), below `RE_CONT_MIN` the continuation from a larger Reynolds number,
-/// at last a weaker shear stress at transition (`CTAU_TR_WEAK`). Unlike a single element
-/// there is no displacement-body result to fall back to.
-fn solve_cascade(
-    solver: &MultiPanelSolver,
-    alpha: f64,
-    cond: &OperatingConditions,
-    prev: Option<&MultiNewtonState>,
-) -> Option<MultiNewtonSolution> {
-    let (re, n_crit) = (cond.reynolds, cond.n_crit);
-    let xtr = [cond.xtr_upper, cond.xtr_lower];
-    let homotopy = |re: f64, ctau_scale: f64, prev: Option<&MultiNewtonState>| {
-        solve_homotopy(solver, alpha, re, n_crit, ctau_scale, xtr, prev)
-    };
-    homotopy(re, 1.0, prev)
-        .or_else(|| {
-            if re >= RE_CONT_MIN {
-                return None;
+    /// Solution at `alpha` from the converged `state`; too large steps are halved down to
+    /// `CONT_STEP_MIN`.
+    fn continuation(
+        &self,
+        p: Params,
+        state: &MultiNewtonState,
+        alpha: f64,
+    ) -> Option<MultiNewtonSolution> {
+        if let Some(sol) = self.run(alpha, p, MultiStart::Previous(state)) {
+            return Some(sol);
+        }
+        if (alpha - state.alpha).abs() <= CONT_STEP_MIN {
+            return None;
+        }
+        let mid = self.continuation(p, state, 0.5 * (state.alpha + alpha))?;
+        self.continuation(p, &mid.state, alpha)
+    }
+
+    /// Converged solution with the parameters `p`: from `prev` by continuation if given,
+    /// else without a neighbouring state (local march); if that fails, by continuation from
+    /// zero incidence.
+    fn solve_point(&self, p: Params, prev: Option<&MultiNewtonState>) -> Option<Staged> {
+        let alpha = self.alpha;
+        prev.and_then(|st| self.continuation(p, st, alpha))
+            .map(|sol| (CascadeStage::Neighbour, sol))
+            .or_else(|| {
+                self.run(alpha, p, MultiStart::March)
+                    .map(|sol| (CascadeStage::Start, sol))
+            })
+            .or_else(|| {
+                if alpha.abs() < CONT_STEP_MIN || prev.is_some() {
+                    return None;
+                }
+                let anchor = self.run(0.0, p, MultiStart::March)?;
+                self.continuation(p, &anchor.state, alpha)
+                    .map(|sol| (CascadeStage::ZeroIncidence, sol))
+            })
+    }
+
+    /// `solve_point` with the parameters at homotopy end (`homotopy_params` with `t = 1`);
+    /// if that fails, from the solution at `t = 0` (no laminar-separation amplification,
+    /// mild transition shear stress) in the steps `HOMOTOPY_STEPS`, as for a single element.
+    fn solve_homotopy(
+        &self,
+        re: f64,
+        ctau_scale: f64,
+        prev: Option<&MultiNewtonState>,
+    ) -> Option<Staged> {
+        let p = |t: f64| homotopy_params(re, self.cond.n_crit, t, ctau_scale);
+        self.solve_point(p(1.0), prev).or_else(|| {
+            let (stage, mut sol) = self.solve_point(p(0.0), prev)?;
+            for &t in HOMOTOPY_STEPS.iter() {
+                sol = self.run(self.alpha, p(t), MultiStart::Previous(&sol.state))?;
             }
-            let re_hi = (RE_CONT_FACTOR * re).max(RE_CONT_MIN);
-            let anchor = homotopy(re_hi, 1.0, None)?;
-            // Every step starts from the state at the larger Reynolds number (same incidence)
-            let step = |r: f64, st: &MultiNewtonState| {
-                let p = homotopy_params(r, n_crit, 1.0, 1.0);
-                run(solver, alpha, p, xtr, MultiStart::Previous(st))
-            };
-            re_continuation(
-                &step,
-                |s: MultiNewtonSolution| s.state,
-                anchor.state,
-                re_hi,
-                re,
-            )
+            sol.attempt = NewtonAttempt::Homotopy;
+            Some((stage, sol))
         })
-        .or_else(|| homotopy(re, CTAU_TR_WEAK, prev))
+    }
+
+    /// All stages, as for a single element (see `cascade::point`): the actual parameters
+    /// with the homotopy in the transition parameters (`solve_homotopy`), below
+    /// `RE_CONT_MIN` the continuation from a larger Reynolds number, at last a weaker shear
+    /// stress at transition (`CTAU_TR_WEAK`, unless fallbacks are forbidden). Unlike a
+    /// single element there is no displacement-body result to fall back to.
+    fn solve(&self, prev: Option<&MultiNewtonState>) -> Option<Staged> {
+        let re = self.cond.reynolds;
+        self.solve_homotopy(re, 1.0, prev)
+            .or_else(|| {
+                if re >= RE_CONT_MIN {
+                    return None;
+                }
+                let re_hi = (RE_CONT_FACTOR * re).max(RE_CONT_MIN);
+                let (_, anchor) = self.solve_homotopy(re_hi, 1.0, None)?;
+                // Every step starts from the state at the larger Reynolds number (same
+                // incidence)
+                let step = |r: f64, st: &MultiNewtonState| {
+                    let p = homotopy_params(r, self.cond.n_crit, 1.0, 1.0);
+                    self.run(self.alpha, p, MultiStart::Previous(st))
+                };
+                re_continuation(
+                    &step,
+                    |s: MultiNewtonSolution| s.state,
+                    anchor.state,
+                    re_hi,
+                    re,
+                )
+                .map(|sol| (CascadeStage::ReynoldsNumber, sol))
+            })
+            .or_else(|| {
+                if self.cond.forbid_fallback {
+                    return None;
+                }
+                self.solve_homotopy(re, CTAU_TR_WEAK, prev)
+                    .map(|(_, sol)| (CascadeStage::WeakTransitionShear, sol))
+            })
+    }
 }
 
-/// Viscous operating point of a multi-element airfoil (see `solve_cascade`). Returns the
-/// result (`converged` false and the last iterate if nothing converged) and the state for
-/// the next point.
+/// Solution and the stage of the cascade it comes from.
+type Staged = (CascadeStage, MultiNewtonSolution);
+
+/// Viscous operating point of a multi-element airfoil (see `Cascade`). Returns the result
+/// and the state for the next point. If nothing converged, the coefficients are NaN, and
+/// boundary layers and pressures are those of the last iterate of the first attempt. All
+/// iterations are counted in `effort`; once it stops the point, no further attempt is
+/// started.
 pub(crate) fn multi_point(
     solver: &MultiPanelSolver,
     alpha_deg: f64,
     cond: &OperatingConditions,
     prev: Option<&MultiNewtonState>,
+    effort: &Effort,
 ) -> (MultiViscousResult, Option<MultiNewtonState>) {
-    let sol = solve_cascade(solver, alpha_deg, cond, prev);
-    match sol {
-        Some(sol) => {
-            let state = sol.state.clone();
-            (multi_result(solver, alpha_deg, cond, &sol), Some(state))
-        }
-        None => {
-            if std::env::var("RUSTFOIL_NEWTON_FALLBACK").is_ok() {
-                eprintln!("newton (multi): alpha {alpha_deg} not converged");
-            }
-            // The last iterate of a failed solve may be far off: no coefficients, only the
-            // boundary layers for diagnosis
-            let start = prev.map_or(MultiStart::March, MultiStart::Previous);
-            let p = Params::new(cond.reynolds, cond.n_crit);
-            let xtr = [cond.xtr_upper, cond.xtr_lower];
-            let sol = solve_multi(solver, alpha_deg, p, xtr, start, false);
-            let mut res = multi_result(solver, alpha_deg, cond, &sol);
-            for c in [&mut res.cl, &mut res.cd, &mut res.cdf, &mut res.cm] {
-                *c = f64::NAN;
-            }
-            for e in &mut res.elements {
-                for c in [&mut e.cl, &mut e.cd, &mut e.cdf, &mut e.cm] {
-                    *c = f64::NAN;
-                }
-            }
-            (res, None)
+    let cascade = Cascade {
+        solver: CachedMultiSolver::new(solver),
+        alpha: alpha_deg,
+        cond,
+        xtr: [cond.xtr_upper, cond.xtr_lower],
+        effort,
+        first_failed: RefCell::new(None),
+    };
+    let info = |status: PointStatus, last_step: f64| SolutionInfo {
+        mode_used: SolverMode::NewtonCoupled,
+        total_iterations: effort.used(),
+        ..SolutionInfo::new(cond.mode, status, last_step)
+    };
+    if let Some((stage, sol)) = cascade.solve(prev) {
+        let status = if stage == CascadeStage::WeakTransitionShear {
+            PointStatus::ModifiedClosure
+        } else {
+            PointStatus::Converged
+        };
+        let info = SolutionInfo {
+            stage: Some(stage),
+            attempt: Some(sol.attempt),
+            ..info(status, sol.last_step)
+        };
+        let res = multi_result(solver, alpha_deg, cond, &sol, info);
+        return (res, Some(sol.state));
+    }
+    if std::env::var("RUSTFOIL_NEWTON_FALLBACK").is_ok() {
+        eprintln!("newton (multi): alpha {alpha_deg} not converged");
+    }
+    // The last iterate of a failed solve may be far off: no coefficients, only the boundary
+    // layers for diagnosis
+    let sol = cascade
+        .first_failed
+        .into_inner()
+        .expect("a failed cascade keeps its first attempt");
+    let status = effort.stopped().unwrap_or(PointStatus::NotConverged);
+    let info = info(status, effort.last_step.get());
+    let mut res = multi_result(solver, alpha_deg, cond, &sol, info);
+    res.mach_check = MachCheck::default();
+    for c in [&mut res.cl, &mut res.cd, &mut res.cdf, &mut res.cm] {
+        *c = f64::NAN;
+    }
+    for e in &mut res.elements {
+        for c in [&mut e.cl, &mut e.cd, &mut e.cdf, &mut e.cm] {
+            *c = f64::NAN;
         }
     }
+    (res, None)
 }
 
 /// Coefficients and boundary layers of a multi-element solution: lift and moment from the
@@ -602,6 +649,7 @@ fn multi_result(
     alpha_deg: f64,
     cond: &OperatingConditions,
     sol: &MultiNewtonSolution,
+    info: SolutionInfo,
 ) -> MultiViscousResult {
     let c_ref = solver.geometry.ref_chord;
     let gamma: Vec<f64> = sol
@@ -645,8 +693,10 @@ fn multi_result(
         cd,
         cdf: elements.iter().map(|e| e.cdf).sum(),
         cm: inv.cm,
-        converged: sol.converged,
+        converged: info.status.is_converged(),
         iterations: sol.iterations,
+        info,
+        mach_check: inv.mach_check,
         elements,
     }
 }

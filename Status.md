@@ -1,6 +1,6 @@
 # Projektstatus
 
-Stand: 21.12.2026 (Konvergenz Mehrelement viskos).
+Stand: 26.12.2026 (Status und Aufwand je Punkt, Mach-Grenzen).
 
 ## Erreicht
 
@@ -9,6 +9,8 @@ Stand: 21.12.2026 (Konvergenz Mehrelement viskos).
 - **Mehrelement-Profile, reibungsfrei**: eine Wirbelbelegung je Element mit Kutta-Bedingung und Ψ_k; Schnittlinien der Quellen drehen sich von anderen Elementen weg. Gegen die exakte Lösung von Williams (ARC R&M 3717): CL gesamt ≤ 0,15 %, je Element ≤ 0,7 %, Cp im Median 0,003.
 - **Mehrelement-Profile, viskos (experimentell)**: gemeinsames Newton-System über alle Elemente und Nachläufe (keine Zusammenführung von Nachläufen und Grenzschichten). Weit entfernte Elemente stimmen mit dem Einzelprofil überein; ein Tandem aus zwei NACA 2412 konvergiert bei 160, 240 und 320 Panels für α = 0…8° (CL netzunabhängig auf 0,03 %); Spaltklappe (NACA 2412 + 0012-Klappe) konvergiert für 5…20° Klappe bei α = −4…12°. Rückfallkaskade wie beim Einzelprofil (Homotopie in den Umschlagparametern, Re-Fortsetzung unter 10⁶, schwächere Umschlag-Schubspannung), aber ohne Verdrängungskörper-Ergebnis als letzte Stufe.
 - **Akzeptanzkriterien** erfüllt und als Tests hinterlegt: scharfe gegen offene Hinterkante (Cl 1 %), GA(W)-1/GU25/NLF(1)-0215F mit 160 und 240 Panels (3 %), viskoser Auftriebsverlust nie negativ.
+- **Herkunft der Ergebnisse**: Punkte, Polaren und Mehrelement-Ergebnisse nennen Modus, Kaskadenstufe, Status, letzten Schritt und Gesamtaufwand (`info`); Rückfälle lassen sich verbieten (`forbid_fallback`), der Aufwand je Punkt begrenzen (`max_total_iterations`) und Rechnungen abbrechen (`…_cancellable`). Polaren behalten jeden Winkel als Zeile, ein verfehlter Zielauftrieb wird gemeldet. Tests in `tests/solution_status.rs`.
+- **Machzahl**: kleinster und kritischer Druckbeiwert, größte lokale Machzahl und Status (`mach_check`); Machzahlen über 0,85 werden abgelehnt. Widerstand und Grenzschicht bleiben inkompressibel.
 - Dokumentation in `README.md` und `docs/` (Verfahren, CLI, Verifikation, Grenzen, Newton-Kopplung, Hilfsskripte); CI auf Linux und Windows.
 
 ## Offene Punkte
@@ -40,7 +42,7 @@ Stand: 21.12.2026 (Konvergenz Mehrelement viskos).
 
 8. NACA 0009 mit 15°-Klappe bei α = −4°: Cd etwa 10 % über XFOIL (Ablöseblase am Klappenknick).
 9. Stall: CL bei 10…16° 0,03–0,06 unter XFOIL; NACA 0012 bei Re = 6·10⁶ oberhalb α ≈ 13° Rückfall auf `hybrid`; kein Auftriebseinbruch nach CL,max.
-10. Rechenzeit: Polaren nur zwei Threads (je Richtung sequentiell); weitere Parallelisierung und `--tu` wurden bewusst nicht umgesetzt.
+10. Rechenzeit: ein Punkt, der die ganze Kaskade durchläuft, braucht 500–4500 Iterationen; die Einflussmatrizen je Winkel zu behalten spart nur 0–5 % ([Newton-Kopplung](docs/newton_coupling.md), Nachtrag 9). Eine Suche nach dem Höchstauftrieb fehlt noch. Polaren nur zwei Threads (je Richtung sequentiell); weitere Parallelisierung und `--tu` wurden bewusst nicht umgesetzt.
 
 ## Hinweise zur Weiterarbeit
 

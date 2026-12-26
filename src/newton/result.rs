@@ -3,10 +3,14 @@
 //! Aerodynamic coefficients and boundary-layer output of a converged Newton solution.
 
 use super::*;
-use crate::boundary_layer::{AeroPointResult, BlStation, OperatingConditions};
+use crate::boundary_layer::{AeroPointResult, BlStation, OperatingConditions, PolarType};
+use crate::compressibility::MACH_MAX;
+use crate::status::SolutionInfo;
 use crate::turbulent::{self, TurbState};
 
-/// Aerodynamic coefficients and boundary-layer data of a converged Newton solution.
+/// Aerodynamic coefficients and boundary-layer data of a converged Newton solution, with
+/// the record `info` of how it was obtained.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn result(
     coupled: &PanelSolver,
     alpha_deg: f64,
@@ -15,6 +19,7 @@ pub(super) fn result(
     mach: f64,
     sol: &NewtonSolution,
     cl_inviscid: f64,
+    info: SolutionInfo,
 ) -> AeroPointResult {
     let inv = coupled.build_solution(alpha_deg, mach, sol.gamma.clone());
     let pts = &coupled.airfoil.points;
@@ -39,7 +44,14 @@ pub(super) fn result(
         xsep_bot: lower_bl.x_sep,
         l_over_d: if cd > 1e-9 { cl / cd } else { 0.0 },
         iterations: sol.iterations,
-        converged: true,
+        converged: info.status.is_converged(),
+        info,
+        target_cl: None,
+        target_reached: None,
+        // The effective Mach number of type 2 polars is held at the limit at low lift
+        mach_check: inv
+            .mach_check
+            .with_clamped_mach(cond.polar_type == PolarType::Type2 && mach >= MACH_MAX),
         upper_bl,
         lower_bl,
         cp: inv.cp,

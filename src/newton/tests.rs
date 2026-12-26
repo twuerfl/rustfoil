@@ -28,7 +28,7 @@ fn interaction_on_xfoil_dump() {
     let s = PanelSolver::new(af).unwrap();
     let hyb = s.solve_viscous(alpha, &hybrid_conditions()).unwrap();
     let mut sys = System::start(
-        &s,
+        &CachedSolver::new(&s),
         alpha,
         Params::new(1e6, 9.0),
         [1.0, 1.0],
@@ -119,12 +119,13 @@ fn interaction_on_xfoil_dump() {
             stag_index: sys.stag_index,
         };
         let sol = solve(
-            &s,
+            &CachedSolver::new(&s),
             alpha,
             Params::new(1e6, 9.0),
             [1.0, 1.0],
             Start::Previous(&state),
             false,
+            &Effort::new(&hybrid_conditions(), None),
         );
         println!(
             "converged {} in {} it, s_tr {:?}",
@@ -174,7 +175,7 @@ fn global_jacobian_matches_finite_differences() {
     let hyb = s.solve_viscous(alpha, &hybrid_conditions()).unwrap();
     let p = Params::new(1e6, 9.0);
     let mut sys = System::start(
-        &s,
+        &CachedSolver::new(&s),
         alpha,
         p,
         [1.0, 1.0],
@@ -218,12 +219,13 @@ fn naca0012_converges_near_xfoil() {
         let cond = hybrid_conditions();
         let hyb = s.solve_viscous(alpha, &cond).unwrap();
         let sol = solve(
-            &s,
+            &CachedSolver::new(&s),
             alpha,
             Params::new(1e6, 9.0),
             [1.0, 1.0],
             Start::Hybrid([&hyb.upper_bl, &hyb.lower_bl]),
             false,
+            &Effort::new(&hybrid_conditions(), None),
         );
         let res = s.build_solution(alpha, 0.0, sol.gamma.clone());
         let w = sol.wake.last().unwrap();

@@ -13,15 +13,14 @@ pub(super) fn wake_nodes(n: usize) -> usize {
 impl<'a> System<'a> {
     /// Coupled system at `alpha_deg` with its starting solution (see `solve`).
     pub(super) fn start(
-        solver: &'a PanelSolver,
+        solver: &CachedSolver<'a>,
         alpha_deg: f64,
         p: Params,
         xtr: [f64; 2],
         start: Start<'_>,
     ) -> Self {
-        let n = solver.n_nodes;
-        let inter = solver.interaction(alpha_deg, wake_nodes(n));
-        let mut sys = System::new(&solver.airfoil, inter, p, xtr, 0, 0);
+        let inter = solver.interaction(alpha_deg);
+        let mut sys = System::new(&solver.solver.airfoil, inter, p, xtr, 0, 0);
         sys.initialize(start);
         sys
     }
@@ -30,7 +29,7 @@ impl<'a> System<'a> {
     /// unknowns zero; see `System` for `x_off` and `m_off`.
     pub(super) fn new(
         airfoil: &'a Airfoil,
-        inter: Interaction,
+        inter: Rc<Interaction>,
         p: Params,
         xtr: [f64; 2],
         x_off: usize,

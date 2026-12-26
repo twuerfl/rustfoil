@@ -7,18 +7,21 @@
 
 use crate::airfoil::{Airfoil, Point2D};
 use crate::boundary_layer::{OperatingConditions, SurfaceBoundaryLayer};
+use crate::compressibility::{KarmanTsien, MachCheck, check_mach};
 use crate::error::{FoilError, Result};
 use crate::interaction::{
     Interaction, WAKE_LENGTH, Wake, const_source_velocity, linear_source_psi,
     linear_source_velocity, trace_streamline, vortex_velocity_coeffs,
 };
 use crate::panel::{open_sharp_trailing_edge, source_panel_streamfunction, vortex_panel_influence};
+use crate::status::{Effort, SolutionInfo, nan_if_null};
 use faer::Mat;
 use faer::linalg::solvers::{PartialPivLu, Solve};
 use serde::{Deserialize, Serialize};
 use std::f64::consts::PI;
 use std::fs;
 use std::path::Path;
+use std::sync::atomic::AtomicBool;
 
 /// Trailing-edge gaps below this size (in chord units) carry no gap panel.
 const TE_SHARP_GAP: f64 = 1e-6;
@@ -249,6 +252,9 @@ pub struct MultiInviscidSolution {
     pub cl_circulation: f64,
     /// Total moment about `MultiAirfoil::moment_ref`, nose-up positive.
     pub cm: f64,
+    /// Lowest pressure of all elements, critical pressure and largest local Mach number.
+    #[serde(default)]
+    pub mach_check: MachCheck,
 }
 
 /// Viscous result of one element.
@@ -256,9 +262,13 @@ pub struct MultiInviscidSolution {
 pub struct ElementViscousResult {
     /// Lift, moment (about `MultiAirfoil::moment_ref`), drag (Squire-Young at the end of
     /// the element's wake) and friction drag, normalized with the reference chord.
+    #[serde(deserialize_with = "nan_if_null")]
     pub cl: f64,
+    #[serde(deserialize_with = "nan_if_null")]
     pub cm: f64,
+    #[serde(deserialize_with = "nan_if_null")]
     pub cd: f64,
+    #[serde(deserialize_with = "nan_if_null")]
     pub cdf: f64,
     /// Transition and separation x coordinates of the upper and lower surface.
     pub xtr_top: f64,
@@ -276,13 +286,25 @@ pub struct ElementViscousResult {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct MultiViscousResult {
     pub alpha_deg: f64,
+    #[serde(deserialize_with = "nan_if_null")]
     pub cl: f64,
+    #[serde(deserialize_with = "nan_if_null")]
     pub cd: f64,
+    #[serde(deserialize_with = "nan_if_null")]
     pub cdf: f64,
+    #[serde(deserialize_with = "nan_if_null")]
     pub cm: f64,
-    /// Whether the Newton iteration converged (otherwise the last iterate).
+    /// Whether the Newton iteration converged: `info.status.is_converged()`, which includes
+    /// the modified closure. If not, the coefficients are NaN, and pressures and boundary
+    /// layers are those of the last iterate of the first attempt.
     pub converged: bool,
     pub iterations: usize,
+    /// Stage of the cascade that produced the values, status, last step, effort.
+    #[serde(default)]
+    pub info: SolutionInfo,
+    /// Lowest pressure of all elements, critical pressure and largest local Mach number.
+    #[serde(default)]
+    pub mach_check: MachCheck,
     pub elements: Vec<ElementViscousResult>,
 }
 
@@ -658,6 +680,8 @@ impl MultiPanelSolver {
         *self.offsets.last().unwrap()
     }
 
+    /// Inviscid solution at `alpha_deg`. A Mach number outside the valid range (`check_mach`)
+    /// is held at its limit and reported in `MultiInviscidSolution::mach_check`.
     pub fn solve_alpha(&self, alpha_deg: f64, mach: f64) -> MultiInviscidSolution {
         let (sin_a, cos_a) = alpha_deg.to_radians().sin_cos();
         let gamma: Vec<f64> = self
@@ -672,29 +696,77 @@ impl MultiPanelSolver {
     /// Viscous operating point (simultaneous Newton coupling of the boundary layers and
     /// wakes of all elements). The solver should be built on a geometry repaneled with
     /// `MultiAirfoil::repanel_for_coupling`. Free or forced transition (`xtr_*` as x
-    /// coordinates, applied to every element), polar type 1 only.
+    /// coordinates, applied to every element), polar type 1 only; `cond.mode` has no effect.
     pub fn solve_viscous(
         &self,
         alpha_deg: f64,
         cond: &OperatingConditions,
     ) -> Result<MultiViscousResult> {
-        Ok(crate::newton::multi_point(self, alpha_deg, cond, None).0)
+        self.solve_viscous_effort(alpha_deg, cond, None)
+    }
+
+    /// `solve_viscous` that stops soon after `cancel` is set by another thread (checked
+    /// before every iteration), with the status `PointStatus::Cancelled`.
+    pub fn solve_viscous_cancellable(
+        &self,
+        alpha_deg: f64,
+        cond: &OperatingConditions,
+        cancel: &AtomicBool,
+    ) -> Result<MultiViscousResult> {
+        self.solve_viscous_effort(alpha_deg, cond, Some(cancel))
+    }
+
+    fn solve_viscous_effort(
+        &self,
+        alpha_deg: f64,
+        cond: &OperatingConditions,
+        cancel: Option<&AtomicBool>,
+    ) -> Result<MultiViscousResult> {
+        check_mach(cond.mach)?;
+        let effort = Effort::new(cond, cancel);
+        Ok(crate::newton::multi_point(self, alpha_deg, cond, None, &effort).0)
     }
 
     /// Angle-of-attack sweep; every point continues from the converged state of the
-    /// previous one (starting with the angle closest to zero, then both directions).
+    /// previous one (starting with the angle closest to zero, then both directions). One
+    /// result per angle; the results depend on the list of angles, unlike those of
+    /// `solve_viscous`.
     pub fn sweep_viscous(
         &self,
         alphas: &[f64],
         cond: &OperatingConditions,
     ) -> Result<Vec<MultiViscousResult>> {
+        self.sweep_viscous_effort(alphas, cond, None)
+    }
+
+    /// `sweep_viscous` with a cancellation flag; the angles not reached are returned with
+    /// the status `PointStatus::Cancelled`.
+    pub fn sweep_viscous_cancellable(
+        &self,
+        alphas: &[f64],
+        cond: &OperatingConditions,
+        cancel: &AtomicBool,
+    ) -> Result<Vec<MultiViscousResult>> {
+        self.sweep_viscous_effort(alphas, cond, Some(cancel))
+    }
+
+    fn sweep_viscous_effort(
+        &self,
+        alphas: &[f64],
+        cond: &OperatingConditions,
+        cancel: Option<&AtomicBool>,
+    ) -> Result<Vec<MultiViscousResult>> {
+        check_mach(cond.mach)?;
+        let point = |alpha: f64, prev: Option<&_>| {
+            crate::newton::multi_point(self, alpha, cond, prev, &Effort::new(cond, cancel))
+        };
         let Some(i0) =
             (0..alphas.len()).min_by(|&a, &b| alphas[a].abs().total_cmp(&alphas[b].abs()))
         else {
             return Ok(Vec::new());
         };
         let mut out: Vec<Option<MultiViscousResult>> = vec![None; alphas.len()];
-        let (r0, s0) = crate::newton::multi_point(self, alphas[i0], cond, None);
+        let (r0, s0) = point(alphas[i0], None);
         out[i0] = Some(r0);
         for order in [
             (i0 + 1..alphas.len()).collect::<Vec<_>>(),
@@ -702,7 +774,7 @@ impl MultiPanelSolver {
         ] {
             let mut prev = s0.clone();
             for i in order {
-                let (r, s) = crate::newton::multi_point(self, alphas[i], cond, prev.as_ref());
+                let (r, s) = point(alphas[i], prev.as_ref());
                 if s.is_some() {
                     prev = s;
                 }
@@ -718,9 +790,11 @@ impl MultiPanelSolver {
         mach: f64,
         gamma: &[f64],
     ) -> MultiInviscidSolution {
-        let m = mach.clamp(0.0, 0.85);
-        let beta = (1.0 - m * m).sqrt();
-        let kt = 0.5 * m * m / (1.0 + beta);
+        let correction = KarmanTsien::new(mach);
+        let cp_inc_min = gamma
+            .iter()
+            .map(|v| 1.0 - v * v)
+            .fold(f64::INFINITY, f64::min);
         let (sin_a, cos_a) = alpha_deg.to_radians().sin_cos();
         let c_ref = self.geometry.ref_chord;
         let (x_ref, y_ref) = (self.geometry.moment_ref.x, self.geometry.moment_ref.y);
@@ -728,17 +802,7 @@ impl MultiPanelSolver {
         let mut elements = Vec::with_capacity(self.geometry.elements.len());
         for (ke, e) in self.geometry.elements.iter().enumerate() {
             let g = &gamma[self.offsets[ke]..self.offsets[ke + 1]];
-            let cp: Vec<f64> = g
-                .iter()
-                .map(|&v| {
-                    let cpi = 1.0 - v * v;
-                    if m > 1e-4 {
-                        cpi / (beta + kt * cpi).max(0.15)
-                    } else {
-                        cpi
-                    }
-                })
-                .collect();
+            let cp: Vec<f64> = g.iter().map(|&v| correction.cp(1.0 - v * v)).collect();
             let (mut cx, mut cy, mut cm, mut circ) = (0.0, 0.0, 0.0, 0.0);
             for j in 0..e.points.len() - 1 {
                 let (p1, p2) = (e.points[j], e.points[j + 1]);
@@ -771,6 +835,7 @@ impl MultiPanelSolver {
             cl,
             cl_circulation,
             cm,
+            mach_check: correction.check(cp_inc_min),
         }
     }
 

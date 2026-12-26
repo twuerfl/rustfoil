@@ -335,6 +335,23 @@ Hinterkantenwerte (Massenerhaltung).
   - Rückfallkaskade wie beim Einzelprofil, gemeinsamer Code. Spaltklappe 25°, 240 Panels:
     α = 4° konvergiert damit (CL 2,07), α = 0° nicht.
 
+  Nachtrag 9 (Status, Aufwand, Einflussmatrizen):
+  - Ergebnisse nennen Modus, Kaskadenstufe, Versuch, Status und letzten Schritt
+    (`crate::status`). Beispiel NACA 0009 mit 0,20c-Klappe, Re 2,76·10⁶, α = 0°: bei 5°
+    Newton direkt, bei 40° `hybrid` nach 507 Iterationen in allen Versuchen.
+  - Die Einflussmatrizen hängen nur von Geometrie und Anstellwinkel ab und werden jetzt je
+    Winkel innerhalb der Kaskade eines Punktes behalten (`newton/cache.rs`), statt in jedem
+    Versuch neu aufgebaut zu werden. Ergebnisse bitgleich (14 Fälle: Polaren mit und ohne
+    Klappe, Re 10⁵ bis 8·10⁶, Typ 2, Spaltklappe 10° und 25°). Der Gewinn ist klein: ein
+    Aufbau kostet etwa 9 ms (160 Panels) bzw. 30 ms (Spaltklappe, 252 Knoten), eingespart
+    werden je nach Fall 0–5 % der Rechenzeit (gezählt: Wiederverwendungen × gemessene
+    Aufbauzeit; NACA 0009 Klappe 40° 4 %, FX 63-137 bei Re 10⁵ 5 %, NACA 4412 1,5 %,
+    Spaltklappe 10° 0 %). Der direkte Vergleich der Laufzeiten vorher/nachher war wegen
+    anderer Last auf dem Rechner nicht aussagekräftig (Streuung ±15 %). Die Zeit steckt also in
+    den Newton-Iterationen selbst; weniger Versuche helfen mehr als billigere Matrizen.
+  - Mehrelement: Für einen gescheiterten Punkt wurde der erste Versuch am Ende noch einmal
+    gerechnet, um seine Grenzschichten auszugeben; jetzt wird seine Iterierte behalten.
+
   Im Bereich anliegender Strömung ist Newton genauer, bei hohen Anstellwinkeln schlechter
   (zu frühe Ablösung, nicht konvergierte Punkte), deshalb bleibt der bisherige Löser
   Standard. Offen: hohe Anstellwinkel; nicht konvergierte Punkte bei negativen Winkeln

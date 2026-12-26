@@ -20,12 +20,13 @@
 //!
 //! Modules: `start` (starting solutions), `stagnation` (stagnation point and the nodes next
 //! to it), `transition` (regimes), `assembly` (residuals and Jacobian), `iteration` (Newton
-//! loop with step control), `cascade` (fallbacks, homotopy, continuation, sweeps), `result`
+//! loop with step control), `cache` (interaction matrices per incidence), `cascade` (fallbacks, homotopy, continuation, sweeps), `result`
 //! (coefficients).
 
 #![allow(clippy::needless_range_loop)] // index form is clearer for the coupled system
 
 mod assembly;
+mod cache;
 mod cascade;
 mod iteration;
 mod multi;
@@ -36,6 +37,7 @@ mod start;
 mod tests;
 mod transition;
 
+use cache::CachedSolver;
 pub(crate) use cascade::{solve_viscous, sweep_alpha};
 use iteration::solve;
 pub(crate) use multi::multi_point;
@@ -45,6 +47,8 @@ use crate::bl_equations::{self as ble, Node, Params, Regime, Span};
 use crate::boundary_layer::SurfaceBoundaryLayer;
 use crate::interaction::Interaction;
 use crate::panel::PanelSolver;
+use crate::status::{Effort, NewtonAttempt};
+use std::rc::Rc;
 
 /// Lower limit of the shape factor of a valid surface state.
 const H_MIN_SURFACE: f64 = 1.05;
@@ -75,6 +79,10 @@ pub(crate) struct NewtonSolution {
     pub s_tr: [f64; 2],
     pub converged: bool,
     pub iterations: usize,
+    /// Largest relative update of `theta` and `delta*` in the last step.
+    pub last_step: f64,
+    /// How the solution was reached.
+    pub attempt: NewtonAttempt,
     /// Final iterate, as starting state for a neighbouring operating point.
     pub state: NewtonState,
 }
@@ -117,7 +125,7 @@ pub(crate) struct BlProfile<'b> {
 /// equations sit at row and column offset `x_off` of the global system.
 struct System<'a> {
     airfoil: &'a Airfoil,
-    inter: Interaction,
+    inter: Rc<Interaction>,
     x_off: usize,
     m_off: usize,
     /// Mass defects in all global columns (the element's own entries are unused).

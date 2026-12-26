@@ -218,30 +218,36 @@ impl System<'_> {
 
 /// Solve the coupled boundary-layer / potential-flow problem at `alpha_deg`, starting from
 /// the boundary-layer solution `start` (upper, lower surface) or, without one, from a local
-/// march with the inviscid edge velocity.
-pub(crate) fn solve(
-    solver: &PanelSolver,
+/// march with the inviscid edge velocity. Every iteration is counted in `effort`, which can
+/// stop the solution.
+pub(super) fn solve(
+    solver: &CachedSolver,
     alpha_deg: f64,
     p: Params,
     xtr: [f64; 2],
     start: Start,
     freeze: bool,
+    effort: &Effort,
 ) -> NewtonSolution {
     let mut sys = System::start(solver, alpha_deg, p, xtr, start);
 
     let mut converged = false;
     let mut iterations = 0;
+    let mut last_step = f64::NAN;
     let mut r_hist: Vec<f64> = Vec::new();
     // With `freeze`, the transition is first held at the starting nodes until the boundary
     // layers have settled, then released (transition moves during the first iterations can
     // tip the turbulent part onto a spurious low-H solution)
     let mut frozen = freeze;
-    let max_it = if frozen {
+    let max_it = effort.max_newton.unwrap_or(if frozen {
         MAX_NEWTON + FREEZE_MAX
     } else {
         MAX_NEWTON
-    };
+    });
     for it in 1..=max_it {
+        if !effort.step() {
+            break;
+        }
         iterations = it;
         let (res, jac) = sys.assemble();
         if frozen && it > FREEZE_MAX {
@@ -275,6 +281,7 @@ pub(crate) fn solve(
         }
         r_hist.push(rmax);
         let nrm = sys.update_norm(&dx, &dmg, rlx);
+        last_step = nrm;
         if std::env::var("RUSTFOIL_NEWTON_DEBUG").is_ok() {
             let (imax, rmax) = res.iter().enumerate().fold((0, 0.0_f64), |b, (i, r)| {
                 if r.abs() > b.1 { (i, r.abs()) } else { b }
@@ -396,7 +403,20 @@ pub(crate) fn solve(
         );
     }
 
-    sys.solution(alpha_deg, converged, iterations)
+    effort.last_step.set(last_step);
+    let mut sol = sys.solution(alpha_deg, converged, iterations);
+    sol.last_step = last_step;
+    sol.attempt = attempt(freeze);
+    sol
+}
+
+/// Attempt with the transition free (`freeze` false) or held at first.
+pub(super) fn attempt(freeze: bool) -> NewtonAttempt {
+    if freeze {
+        NewtonAttempt::HeldTransition
+    } else {
+        NewtonAttempt::Free
+    }
 }
 
 impl System<'_> {
@@ -438,6 +458,8 @@ impl System<'_> {
             s_tr,
             converged,
             iterations,
+            last_step: f64::NAN,
+            attempt: NewtonAttempt::Free,
             state: NewtonState {
                 alpha: alpha_deg,
                 x: self.x.clone(),

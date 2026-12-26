@@ -62,6 +62,9 @@ fn main() -> rustfoil::Result<()> {
     let pt = PanelSolver::new(foil.clone())?.solve_viscous(2.0, &cond)?;
     println!("CL = {:.4}, CD = {:.5}, CM = {:.4}, Ch = {:?}", pt.cl, pt.cd, pt.cm, pt.ch);
 
+    // Modus, Kaskadenstufe und Status, z. B. "newton start/free: converged"
+    println!("{}", pt.info);
+
     let polar = Polar::sweep_alpha(&foil, &cond, -4.0, 10.0, 1.0)?;
     println!("{}", polar.to_xfoil_table());
     Ok(())

@@ -8,7 +8,9 @@ use super::result::result;
 use super::*;
 use crate::boundary_layer::{AeroPointResult, OperatingConditions, PolarType, SolverMode};
 use crate::error::Result;
+use crate::status::{CascadeStage, PointStatus, SolutionInfo};
 use std::cell::{Cell, OnceCell};
+use std::sync::atomic::AtomicBool;
 
 /// Continuation for points not converging directly: the largest shape factor of the
 /// transition shear stress starts at `H_TR_HOMOTOPY_START` (or its actual value, if
@@ -37,18 +39,21 @@ pub(crate) fn solve_viscous(
     solver: &PanelSolver,
     alpha_deg: f64,
     cond: &OperatingConditions,
+    effort: &Effort,
 ) -> Result<AeroPointResult> {
     let coupled = coupling_solver(solver)?;
-    Ok(point(&coupled, alpha_deg, cond, None)?.0)
+    Ok(point(&coupled, alpha_deg, cond, None, effort)?.0)
 }
 
 /// Angle-of-attack sweep with the simultaneous coupling. Starting from the angle closest
 /// to zero, every point starts from the converged state of its neighbour (continuation);
-/// results are returned in the order of `alphas`.
+/// results are returned in the order of `alphas`. The effort limit applies to every point,
+/// `cancel` to the whole sweep.
 pub(crate) fn sweep_alpha(
     solver: &PanelSolver,
     alphas: &[f64],
     cond: &OperatingConditions,
+    cancel: Option<&AtomicBool>,
 ) -> Result<Vec<Result<AeroPointResult>>> {
     let coupled = coupling_solver(solver)?;
     let Some(i0) = (0..alphas.len()).min_by(|&a, &b| alphas[a].abs().total_cmp(&alphas[b].abs()))
@@ -59,7 +64,8 @@ pub(crate) fn sweep_alpha(
         let mut prev = first;
         let mut out = Vec::with_capacity(order.len());
         for i in order {
-            let r = point(&coupled, alphas[i], cond, prev.as_ref());
+            let effort = Effort::new(cond, cancel);
+            let r = point(&coupled, alphas[i], cond, prev.as_ref(), &effort);
             if let Ok((_, Some(state))) = &r {
                 prev = Some(state.clone());
             }
@@ -87,12 +93,14 @@ fn coupling_solver(solver: &PanelSolver) -> Result<PanelSolver> {
 
 /// One operating point on the coupling solver, starting from `prev` (converged state of a
 /// neighbouring point) if given, else (and if that fails) from the displacement-body
-/// result. Returns the result and, if Newton converged, its state.
+/// result. Returns the result and, if Newton converged, its state. All iterations are
+/// counted in `effort`; once it stops the point, no further attempt is started.
 fn point(
     coupled: &PanelSolver,
     alpha_deg: f64,
     cond: &OperatingConditions,
     prev: Option<&NewtonState>,
+    effort: &Effort,
 ) -> Result<(AeroPointResult, Option<NewtonState>)> {
     let start_cond = OperatingConditions {
         mode: SolverMode::HybridCoupled,
@@ -103,23 +111,30 @@ fn point(
     // its lift). Computed only when needed.
     let hybrid: OnceCell<AeroPointResult> = OnceCell::new();
     if cond.polar_type != PolarType::Type1 {
-        let _ = hybrid.set(coupled.solve_viscous(alpha_deg, &start_cond)?);
+        let _ = hybrid.set(coupled.solve_viscous_effort(alpha_deg, &start_cond, effort)?);
     }
     let (re, mach) = hybrid
         .get()
         .map_or((cond.reynolds, cond.mach), |s| (s.reynolds_eff, s.mach_eff));
+    // Displacement-body result at zero incidence, start of the anchor there
+    let hybrid_zero: OnceCell<Option<AeroPointResult>> = OnceCell::new();
+    let cached = CachedSolver::new(coupled);
     let ctau_scale = Cell::new(1.0);
     // Homotopy parameter t in [0, 1]: shear stress at transition and amplification in
     // separated flow between their homotopy start and their actual values
     let attempt_re = |re: f64, alpha: f64, s: Start, t: f64, freeze: bool| {
+        if effort.stopped().is_some() {
+            return None;
+        }
         let p = homotopy_params(re, cond.n_crit, t, ctau_scale.get());
         let sol = solve(
-            coupled,
+            &cached,
             alpha,
             p,
             [cond.xtr_upper, cond.xtr_lower],
             s,
             freeze,
+            effort,
         );
         sol.converged.then_some(sol)
     };
@@ -139,21 +154,27 @@ fn point(
                 let s = Start::Previous(&sol.state);
                 sol = attempt(alpha, s, t, false).or_else(|| attempt(alpha, s, t, true))?;
             }
+            sol.attempt = NewtonAttempt::Homotopy;
             Some(sol)
         })
     };
     let run = |alpha: f64, s: Start| run_re(re, alpha, s);
+    let at_stage = |stage: CascadeStage| move |sol: NewtonSolution| (stage, sol);
     let local = || {
         prev.and_then(|state| continuation(&run, state, alpha_deg))
+            .map(at_stage(CascadeStage::Neighbour))
             .or_else(|| {
                 let start = match hybrid.get() {
                     Some(s) => s,
                     None => {
-                        let s = coupled.solve_viscous(alpha_deg, &start_cond).ok()?;
+                        let s = coupled
+                            .solve_viscous_effort(alpha_deg, &start_cond, effort)
+                            .ok()?;
                         hybrid.get_or_init(|| s)
                     }
                 };
                 run(alpha_deg, Start::Hybrid([&start.upper_bl, &start.lower_bl]))
+                    .map(at_stage(CascadeStage::Start))
             })
             .or_else(|| {
                 // Continuation from zero incidence, where the boundary layers are mildest
@@ -161,9 +182,12 @@ fn point(
                 if alpha_deg.abs() < CONT_STEP_MIN || prev.is_some() {
                     return None;
                 }
-                let zero = coupled.solve_viscous(0.0, &start_cond).ok()?;
+                let zero = hybrid_zero
+                    .get_or_init(|| coupled.solve_viscous_effort(0.0, &start_cond, effort).ok())
+                    .as_ref()?;
                 let anchor = run(0.0, Start::Hybrid([&zero.upper_bl, &zero.lower_bl]))?;
                 continuation(&run, &anchor.state, alpha_deg)
+                    .map(at_stage(CascadeStage::ZeroIncidence))
             })
     };
     let sol = local()
@@ -178,7 +202,9 @@ fn point(
                 reynolds: re_hi,
                 ..start_cond
             };
-            let hi = coupled.solve_viscous(alpha_deg, &hi_cond).ok()?;
+            let hi = coupled
+                .solve_viscous_effort(alpha_deg, &hi_cond, effort)
+                .ok()?;
             let anchor = run_re(
                 re_hi,
                 alpha_deg,
@@ -191,27 +217,62 @@ fn point(
                 re_hi,
                 re,
             )
+            .map(at_stage(CascadeStage::ReynoldsNumber))
         })
         .or_else(|| {
-            // Last resort: a weaker shear stress at transition
+            // Last resort: a weaker shear stress at transition (modified equations)
+            if cond.forbid_fallback {
+                return None;
+            }
             ctau_scale.set(CTAU_TR_WEAK);
-            local()
+            local().map(|(_, sol)| (CascadeStage::WeakTransitionShear, sol))
         });
-    let Some(sol) = sol else {
-        // Fall back to the displacement-body result (with its own convergence flag)
+    let cl_inviscid = coupled.solve_alpha(alpha_deg, cond.mach).cl;
+    let Some((stage, sol)) = sol else {
+        if cond.forbid_fallback {
+            let status = effort.stopped().unwrap_or(PointStatus::NotConverged);
+            let mut info = SolutionInfo::new(cond.mode, status, effort.last_step.get());
+            info.total_iterations = effort.used();
+            let mut res = AeroPointResult::without_solution(alpha_deg, cond, cl_inviscid, info);
+            (res.reynolds_eff, res.mach_eff) = (re, mach);
+            return Ok((res, None));
+        }
+        // Fall back to the displacement-body result (with its own status, unless the point
+        // was stopped)
         if std::env::var("RUSTFOIL_NEWTON_FALLBACK").is_ok() {
             eprintln!("newton: alpha {alpha_deg} not converged, displacement-body result");
         }
-        let start = match hybrid.into_inner() {
+        let mut res = match hybrid.into_inner() {
             Some(s) => s,
-            None => coupled.solve_viscous(alpha_deg, &start_cond)?,
+            None => coupled.solve_viscous_effort(alpha_deg, &start_cond, effort)?,
         };
-        return Ok((start, None));
+        res.info.mode_requested = cond.mode;
+        if res.cl.is_finite() {
+            res.info.stage = Some(CascadeStage::DisplacementBody);
+        } else {
+            res.info.mode_used = cond.mode;
+        }
+        if let Some(reason) = effort.stopped() {
+            res.info.status = reason;
+            res.converged = false;
+        }
+        res.info.total_iterations = effort.used();
+        return Ok((res, None));
+    };
+    let status = if stage == CascadeStage::WeakTransitionShear {
+        PointStatus::ModifiedClosure
+    } else {
+        PointStatus::Converged
+    };
+    let info = SolutionInfo {
+        stage: Some(stage),
+        attempt: Some(sol.attempt),
+        total_iterations: effort.used(),
+        ..SolutionInfo::new(cond.mode, status, sol.last_step)
     };
     let state = sol.state.clone();
-    let cl_inviscid = coupled.solve_alpha(alpha_deg, cond.mach).cl;
     Ok((
-        result(coupled, alpha_deg, cond, re, mach, &sol, cl_inviscid),
+        result(coupled, alpha_deg, cond, re, mach, &sol, cl_inviscid, info),
         Some(state),
     ))
 }

@@ -68,7 +68,8 @@ def rustfoil_polar(dat, meta, re, a0, a1):
     FALLBACKS.extend((re, line.split()[2]) for line in proc.stderr.splitlines()
                      if "not converged" in line)
     return [(float(r["alpha"]), float(r["CL"]), float(r["CD"]))
-            for r in csv.DictReader(io.StringIO(proc.stdout))]
+            for r in csv.DictReader(io.StringIO(proc.stdout))
+            if r["CL"] != "NaN"]  # points without a solution are kept as rows
 
 
 def xfoil_polar(xfoil, dat, meta, re, a0, a1):
