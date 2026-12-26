@@ -147,7 +147,8 @@ pub struct OperatingConditions {
     pub max_newton_iterations: Option<usize>,
     /// Largest number of iterations (Newton and displacement-body) of all attempts at one
     /// operating point together, for a target lift of the whole search; `None` (default):
-    /// no limit. A point that reaches it has the status `PointStatus::EffortLimit`.
+    /// no limit. A point that reaches it has the status `PointStatus::EffortLimit`. The
+    /// starting sweeps of multi-element airfoils are not counted (at most 30 per attempt).
     #[serde(default)]
     pub max_total_iterations: Option<usize>,
     /// Newton mode: accept only solutions of the equations asked for. Neither the

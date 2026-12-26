@@ -29,7 +29,7 @@ Stand: 26.12.2026 (Messungen zu Höchstauftrieb, Laminarprofil bei negativem Auf
 
 ### Validierung Mehrelement gegen Messungen
 
-6. Messdaten liegen in `tests/data/multi/measured/` (Quellen und Herkunft in `README.md` dort). **Ausgewertet** (`examples/multi_measured.rs`, `tests/multi_measured.rs`, Tabellen in [Verifikation](docs/validation.md)): NLR 7301 konvergiert fast überall (14 / 17 / 16 von 17 Winkeln mit 160 / 240 / 320 Panels), CL 0,10…0,20 über der Messung. GA(W)-1 und 30P30N haben an keinem Winkel eine viskose Lösung. Alle Werte sind aus Diagrammen digitalisiert (±0,03–0,05 in Cp, ±0,03 in CL):
+6. Messdaten liegen in `tests/data/multi/measured/` (Quellen und Herkunft in `README.md` dort). **Ausgewertet** (`examples/multi_measured.rs`, `tests/multi_measured.rs`, Tabellen in [Verifikation](docs/validation.md)): NLR 7301 konvergiert fast überall (11 / 17 / 17 von 17 Winkeln mit 160 / 240 / 320 Panels), CL 0,10…0,20 über der Messung. GA(W)-1 und 30P30N haben an keinem Winkel eine viskose Lösung. Alle Werte sind aus Diagrammen digitalisiert (±0,03–0,05 in Cp, ±0,03 in CL):
    - NLR 7301 mit Klappe, Spalt 2,6 % (AGARD AR-303, Fall A9): Geometrie, CL/CM für α = 0–16° (CD nur bei 6°), Cp bei 6,0° und 13,1°, Umschlagorte.
    - GA(W)-1 mit 29 % Fowler-Klappe (NASA CR-2443): Geometrien 0/10/20/30/40°, Cp bei 20° Klappe für α = 0/5/10°, CL-Polaren (20° und eingefahren; Zuordnung der 20°-Kurve nur mittel sicher).
    - 30P30N (NASA TM-112858): Geometrie, Polare bei Re = 9·10⁶ (CL, CD, CM, α = 0–23°), Cp bei 8,12° und 21,29° (Re = 5·10⁶, also nicht passend zur Polare), nur Teil der Messstellen (123 bzw. 112 Punkte; Vorderkanten, Slat-Cove und Hinterkanten ausgelassen).

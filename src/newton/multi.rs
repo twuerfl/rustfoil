@@ -590,32 +590,34 @@ impl<'a> Cascade<'a> {
         self.continuation(p, &mid.state, alpha)
     }
 
-    /// Converged solution with the parameters `p`: from `prev` by continuation if given,
-    /// else without a neighbouring state (`fresh`); if that fails, by continuation from
-    /// zero incidence.
+    /// Converged solution with the parameters `p`: from `prev` by continuation if given, else
+    /// from the local march at the point itself or, by continuation, at zero incidence; if
+    /// that fails, the same two with the marches improved by quasi-simultaneous sweeps. In this
+    /// order a point that converges without the sweeps keeps its solution (branch).
     fn solve_point(&self, p: Params, prev: Option<&MultiNewtonState>) -> Option<Staged> {
         let alpha = self.alpha;
+        let from = |fresh: &dyn Fn(f64) -> Option<MultiNewtonSolution>| -> Option<Staged> {
+            if let Some(sol) = fresh(alpha) {
+                return Some((CascadeStage::Start, sol));
+            }
+            if alpha.abs() < CONT_STEP_MIN || prev.is_some() {
+                return None;
+            }
+            let anchor = fresh(0.0)?;
+            self.continuation(p, &anchor.state, alpha)
+                .map(|sol| (CascadeStage::ZeroIncidence, sol))
+        };
         prev.and_then(|st| self.continuation(p, st, alpha))
             .map(|sol| (CascadeStage::Neighbour, sol))
-            .or_else(|| self.fresh(alpha, p).map(|sol| (CascadeStage::Start, sol)))
-            .or_else(|| {
-                if alpha.abs() < CONT_STEP_MIN || prev.is_some() {
-                    return None;
-                }
-                let anchor = self.fresh(0.0, p)?;
-                self.continuation(p, &anchor.state, alpha)
-                    .map(|sol| (CascadeStage::ZeroIncidence, sol))
-            })
+            .or_else(|| from(&|a| self.run(a, p, MultiStart::March)))
+            .or_else(|| from(&|a| self.run_sweeps(a, p)))
     }
 
-    /// Solution without a neighbouring state: from the local march, then from marches improved
-    /// by quasi-simultaneous sweeps.
-    fn fresh(&self, alpha: f64, p: Params) -> Option<MultiNewtonSolution> {
-        self.run(alpha, p, MultiStart::March).or_else(|| {
-            SWEEPS
-                .iter()
-                .find_map(|&s| self.run(alpha, p, MultiStart::Sweeps(s)))
-        })
+    /// Solution from the marches improved by quasi-simultaneous sweeps.
+    fn run_sweeps(&self, alpha: f64, p: Params) -> Option<MultiNewtonSolution> {
+        SWEEPS
+            .iter()
+            .find_map(|&s| self.run(alpha, p, MultiStart::Sweeps(s)))
     }
 
     /// `solve_point` with the parameters at homotopy end (`homotopy_params` with `t = 1`);
@@ -687,10 +689,10 @@ const BRANCH_STEP: f64 = 4.0;
 /// count as different branches; converged solutions of one branch agree to about 1e-5.
 const BRANCH_CL: f64 = 0.005;
 
-/// Different solutions of the equations asked for at one operating point, found from several
-/// starting points: local march, improved marches, and continuation from the incidences
-/// `BRANCH_STEP` below and above. Ordered by total lift, largest first. Every start may use the
-/// effort limit of a point.
+/// Different solutions of the equations asked for at one operating point, found in five ways:
+/// the whole cascade of `multi_point` (so that its solution is always among them), the two
+/// improved marches, and continuation from the incidences `BRANCH_STEP` below and above.
+/// Ordered by total lift, largest first. Every way may use the effort limit of a point.
 pub(crate) fn multi_branches(
     solver: &MultiPanelSolver,
     alpha_deg: f64,
@@ -698,20 +700,23 @@ pub(crate) fn multi_branches(
 ) -> Vec<MultiViscousResult> {
     let p = homotopy_params(cond.reynolds, cond.n_crit, 1.0, 1.0);
     let mut out: Vec<MultiViscousResult> = Vec::new();
-    let marches = std::iter::once(MultiStart::March).chain(SWEEPS.map(MultiStart::Sweeps));
-    let neighbours = [-BRANCH_STEP, BRANCH_STEP].map(Some);
-    let starts = marches
-        .map(|m| (m, None))
-        .chain(neighbours.map(|d| (MultiStart::March, d)));
-    for (start, neighbour) in starts {
+    let (point, _) = multi_point(solver, alpha_deg, cond, None, &Effort::new(cond, None));
+    // Not one with the modified closure: those are solutions of other equations
+    if point.info.status == PointStatus::Converged {
+        out.push(point);
+    }
+    let sweeps = SWEEPS.map(|s| (Some(s), 0.0));
+    let neighbours = [-BRANCH_STEP, BRANCH_STEP].map(|d| (None, d));
+    for (sweeps, distance) in sweeps.into_iter().chain(neighbours) {
         let effort = Effort::new(cond, None);
         let cascade = Cascade::new(solver, alpha_deg, cond, &effort);
-        let found = match neighbour {
-            None => cascade
-                .run(alpha_deg, p, start)
+        let found = match sweeps {
+            Some(s) => cascade
+                .run(alpha_deg, p, MultiStart::Sweeps(s))
                 .map(|sol| (CascadeStage::Start, sol)),
-            Some(d) => cascade
-                .fresh(alpha_deg + d, p)
+            None => cascade
+                .run(alpha_deg + distance, p, MultiStart::March)
+                .or_else(|| cascade.run_sweeps(alpha_deg + distance, p))
                 .and_then(|sol| cascade.continuation(p, &sol.state, alpha_deg))
                 .map(|sol| (CascadeStage::Neighbour, sol)),
         };

@@ -186,7 +186,7 @@ Bei α = −4° liegt CL viskos um 0,025 über dem reibungsfreien Wert (`cargo r
 
 ### Konvergenz von Klappenprofilen
 
-`cargo run --release --example flap_benchmark [full | changes | quick]`: NACA 2412 und NLF(1)-0215F mit NACA 0012-Klappe, drei konstruierte Fowler-Klappen und eine davon mit offener Aussparung (`tests/data/multi/flaps/`). α = −4, 0, 4, 8° als Polare, höchstens 3000 Iterationen je Punkt. Angegeben sind konvergierte Punkte + Punkte mit veränderter Schließung.
+`cargo run --release --example flap_benchmark [full | changes | quick]`: NACA 2412 und NLF(1)-0215F mit NACA 0012-Klappe, drei konstruierte Fowler-Klappen und eine davon mit offener Aussparung (`tests/data/multi/flaps/`). α = −4, 0, 4, 8° als Polare, höchstens 3000 Iterationen je Punkt. Angegeben sind konvergierte Punkte + Punkte mit veränderter Schließung, in der Spalte je Winkel beide zusammen.
 
 `full` (5, 10, 20, 30, 40°; Re = 1 / 2,5 / 4,5 / 9·10⁶; 240 und 320 Panels; je Profil 160 Punkte):
 
@@ -206,7 +206,9 @@ Offene Aussparung mit `with_closed_cove(0.5)` geschlossen: 58 + 13 von 96 Punkte
 
 240 gegen 320 Panels (155 Punkte, die mit beiden konvergieren): Unterschied in CL im Median 0,0015, bei 24 Punkten über 0,02, bei 14 über 0,05, größter Wert 0,61 (NACA 2412 + 0012-Klappe, 30°, α = −4°: verschiedene Lösungsäste). 18 der 24 Fälle liegen bei 30° Klappe. Konvergenz allein heißt also nicht, dass der Wert netzunabhängig ist.
 
-Punkte ohne Lösung scheitern in allen Stufen der Kaskade; 169 von 960 erreichen dabei die Grenze von 3000 Iterationen (vorher 15). Der Preis: im Mittel 1262 statt 490 Iterationen je Punkt.
+Von den 568 Punkten ohne Lösung scheitern 399 in allen Stufen der Kaskade; 169 erreichen vorher die Grenze von 3000 Iterationen (bisher 15), ihre letzten Stufen sind also nicht geprüft. Der Preis: im Mittel 1262 statt 490 Iterationen je Punkt.
+
+Die Tabellen entstanden, bevor die Fortsetzung von α = 0 vor die Märsche gestellt wurde (Nachtrag 11 in [Newton-Kopplung](newton_coupling.md)). `changes` wurde danach vollständig wiederholt, `full` nur in 48 Punkten (320 Panels, 5 und 20°, Re = 10⁶ und 9·10⁶, nur Fälle ohne Lösung bei α = 0, wo die Reihenfolge wirken kann): alle Beiwerte gleich (fünf Nachkommastellen in CL); die Iterationszahl weicht bei 54 von 576 und 13 von 48 Punkten ab.
 
 ### Gegen Windkanalmessungen
 
@@ -214,7 +216,7 @@ Punkte ohne Lösung scheitern in allen Stufen der Kaskade; 169 von 960 erreichen
 
 | Fall | konvergierte Winkel (160 / 240 / 320 Panels) | Ergebnis |
 | :--- | :---: | :--- |
-| NLR 7301, Klappe 20°, Re = 2,51·10⁶ | 14 / 17 / 16 von 17 | siehe unten; mit 160 Panels drei davon (1, 2, 3°) mit veränderter Schließung |
+| NLR 7301, Klappe 20°, Re = 2,51·10⁶ | 11 / 17 / 17 von 17 | siehe unten; mit 160 Panels erreichen 1, 2, 3° und 14…16° die Aufwandsgrenze (vor den quasi-simultanen Märschen gaben 1, 2, 3° eine Lösung mit veränderter Schließung) |
 | GA(W)-1, Fowler-Klappe 20°, Re = 2,2·10⁶ | 0 / 0 / 0 von 6 | keine viskose Lösung; Geometrie und Messung widersprechen sich |
 | 30P30N, Re = 9·10⁶ | 0 / 0 / 0 von 21 | keine viskose Lösung |
 
@@ -243,4 +245,4 @@ Die Klappe stimmt bei 6° innerhalb der Ablesegenauigkeit, der Überschuss sitzt
 
 **GA(W)-1**: Der gemessene Auftrieb (1,80 bei 0°, 2,98 bei 10°; aus den Drücken 1,95 und 3,18) liegt weit **über** dem reibungsfreien Auftrieb der Koordinatendatei (1,36 und 2,8). Ein unabhängiges Panelverfahren (`tools/hess_smith.py`; an den Williams-Fällen oben 0,6 und 0,8 % unter dem exakten Auftrieb) gibt 1,40 und 2,80, mit gerade verkleideter Aussparung 1,38 und 2,79. Rechenfehler und die rekonstruierte Aussparung scheiden damit als Ursache aus; Klappenstellung oder Zuordnung der Messung passen nicht zur Datei. Die Datei für 30° ergäbe reibungsfrei 2,13…2,17 bei 0°, was zur Messung passen würde. Bis das am Bericht geklärt ist, taugt der Fall nicht zur Prüfung. Die viskose Rechnung konvergiert auch mit freiem Umschlag und verkleideter Aussparung nicht (240 Panels, α = 0; 2,5; 5; 10°).
 
-**30P30N**: Newton scheitert an jedem Winkel, meist schon nach weniger als 100 Iterationen (320 Panels: 200–750), mit divergierenden Zuständen. Schon die reibungsfreie Lösung ist auf der Panelierung der viskosen Rechnung nicht netzunabhängig: CL bei 0° 2,30 / 1,99 / 1,81 mit 160 / 240 / 320 Panels, gegen 2,13 mit dem unabhängigen Verfahren auf den Punkten der Datei. Die Panels sind nur an Vorder- und Hinterkante verdichtet, nicht an den Ecken der Aussparungen. Das ist vor einer viskosen Auswertung zu beheben.
+**30P30N**: Newton scheitert an jedem Winkel, mit divergierenden Zuständen (alle Stufen zusammen 130…1540 Iterationen mit 160 und 240 Panels, 720…2410 mit 320). Schon die reibungsfreie Lösung ist auf der Panelierung der viskosen Rechnung nicht netzunabhängig: CL bei 0° 2,30 / 1,99 / 1,81 mit 160 / 240 / 320 Panels, gegen 2,13 mit dem unabhängigen Verfahren auf den Punkten der Datei. Die Panels sind nur an Vorder- und Hinterkante verdichtet, nicht an den Ecken der Aussparungen. Das ist vor einer viskosen Auswertung zu beheben.

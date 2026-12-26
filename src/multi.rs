@@ -740,13 +740,15 @@ impl MultiPanelSolver {
         self.sweep_viscous_effort(alphas, cond, None)
     }
 
-    /// Different viscous solutions at one operating point, largest lift first; empty if there
-    /// is none. Near the separation of a flap, the equations can have several solutions (flap
+    /// Different viscous solutions at one operating point, largest lift first; empty if none
+    /// was found. Near the separation of a flap, the equations can have several solutions (flap
     /// attached or separated). `solve_viscous` returns the first one its cascade reaches,
     /// `sweep_viscous` the one that continues the neighbouring point; which one that is can
-    /// depend on the paneling. This search starts from five different states; more than one
-    /// entry shows that the point is ambiguous, a single entry does not prove the opposite. The
-    /// effort limit of `cond` applies to each start; no solution with the modified closure.
+    /// depend on the paneling. This search takes five ways: `solve_viscous` itself, whose
+    /// solution is always contained, two other starting solutions and the continuation from 4
+    /// deg below and above. More than one entry shows that the point is ambiguous, a single
+    /// entry does not prove the opposite. The effort limit of `cond` applies to each way.
+    /// Solutions with the modified closure are left out.
     pub fn viscous_branches(
         &self,
         alpha_deg: f64,

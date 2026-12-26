@@ -288,7 +288,7 @@ Hinterkantenwerte (Massenerhaltung).
     Ergebnis: Klappe 5°, 10°, 15°, 20° konvergieren für α = −4…12° bei 240 Panels, 10° auch
     bei 320 Panels mit gleichen Beiwerten (ΔCL ≤ 0,0002). Nebenwirkung: das Tandem aus zwei
     NACA 2412 konvergiert jetzt auch bei 240 und 320 Panels für α = 0, 4, 8°.
-  - Klappe 25° konvergiert weiterhin nicht. Die Klappennase hat dort reibungsfrei
+  - Klappe 25° konvergiert weiterhin nicht (seit Nachtrag 11 mit 320 Panels bei 8 und 12°). Die Klappennase hat dort reibungsfrei
     Cp ≈ −15 bis −18 (bei allen α). Das liegt jenseits dessen, was die Newton-Kopplung beim
     Einzelprofil schafft (NACA 0012 bei Re 4·10⁵: 14° mit Cp,min −11,5 konvergiert,
     16° mit −14,7 nicht). Lösungen existieren (mit `--ncrit 3` konvergiert α = 0, 4, 8° mit
@@ -387,10 +387,17 @@ Hinterkantenwerte (Massenerhaltung).
     Massendefekten; D_ii ist die Diagonale der eigenen Einflussmatrix. Das ist auch in
     abgelöster Strömung lösbar. Im genannten Fall konvergiert Newton danach in 5 Iterationen.
     Nur der Startwert ändert sich, nicht die Gleichungen. Die Märsche kommen erst an die Reihe,
-    wenn der bisherige Startmarsch scheitert; Einzelpunkte, die daraus konvergieren, bleiben
-    gleich. In Polaren kann ein Punkt jetzt einen anderen Nachbarn haben: von 233 vorher und
+    wenn der bisherige Startmarsch scheitert, sowohl am Punkt selbst als auch bei α = 0 mit
+    anschließender Fortsetzung. Zuerst standen sie vor der Fortsetzung von α = 0; dann
+    wechselte ein Einzelpunkt den Lösungsast (NACA 2412 + 0012-Klappe 20°, α = 4°, 240 Panels
+    je Bezugstiefe: CL 1,687 statt 1,677 in der Polare). Punkte, die bisher erst über die
+    Homotopie konvergierten, können weiterhin eine andere Lösung bekommen.
+    In Polaren kann ein Punkt außerdem einen anderen Nachbarn haben: von 233 vorher und
     nachher konvergierten Punkten ändern 3 ihr CL um mehr als 0,001 (0,010–0,017), und 6
-    vorher vorhandene Lösungen fehlen jetzt (Aufwandsgrenze oder anderer Weg).
+    vorher vorhandene Lösungen fehlen jetzt (Aufwandsgrenze oder anderer Weg). Bei den
+    Konturänderungen fehlen ebenfalls 6, und ein Punkt ändert sein CL um 0,08 (NLF +
+    0012-Klappe 30°, α = 8°). NLR 7301 verliert mit 160 Panels drei Lösungen mit
+    veränderter Schließung an die Aufwandsgrenze.
   - Die Märsche selbst konvergieren meist nicht (Änderung 0,1–1 je Durchlauf), benutzt wird der
     beste Durchlauf. Zwei Einstellungen (Relaxation 0,4 mit 30 und 1,0 mit 20 Durchläufen)
     werden nacheinander versucht. Beide sind am schnellen Teil des Benchmarks ausgewählt
