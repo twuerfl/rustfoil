@@ -17,11 +17,16 @@ pub mod catalog;
 pub mod compressibility;
 pub mod error;
 mod interaction;
+pub mod max_lift;
 pub mod multi;
 mod newton;
 pub mod panel;
 pub mod polar;
 pub mod status;
+#[cfg(feature = "study")]
+pub mod study;
+#[cfg(not(feature = "study"))]
+mod study;
 mod turbulent;
 
 pub use airfoil::{Airfoil, FlapSpec, Point2D};
@@ -31,6 +36,9 @@ pub use boundary_layer::{
 pub use catalog::{builtin_airfoil, twelve_benchmark_airfoils};
 pub use compressibility::{MachCheck, MachStatus, check_mach};
 pub use error::{FoilError, Result};
+pub use max_lift::{
+    MaxLift, MaxLiftSearch, MaxLiftStatus, find_max_lift, find_max_lift_cancellable,
+};
 pub use multi::{MultiAirfoil, MultiInviscidSolution, MultiPanelSolver, MultiViscousResult};
 pub use panel::{InviscidSolution, PanelSolver};
 pub use polar::{Polar, PolarRow};

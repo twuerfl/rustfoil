@@ -10,8 +10,8 @@ use crate::boundary_layer::{OperatingConditions, SurfaceBoundaryLayer};
 use crate::compressibility::{KarmanTsien, MachCheck};
 use crate::error::{FoilError, Result};
 use crate::interaction::{
-    Interaction, WAKE_LENGTH, Wake, const_source_velocity, linear_source_psi,
-    linear_source_velocity, trace_streamline, vortex_velocity_coeffs,
+    Interaction, Wake, const_source_velocity, linear_source_psi, linear_source_velocity,
+    trace_streamline, vortex_velocity_coeffs,
 };
 use crate::panel::{open_sharp_trailing_edge, source_panel_streamfunction, vortex_panel_influence};
 use crate::status::{Effort, SolutionInfo, nan_if_null};
@@ -482,7 +482,8 @@ impl MultiPanelSolver {
                 let pts = &els[k].points;
                 let n = pts.len();
                 let start = te_mid(k);
-                let length = x_te_max - start.x + WAKE_LENGTH * chord_frame(&els[k]).2;
+                let length = x_te_max - start.x
+                    + crate::study::current().wake_length * chord_frame(&els[k]).2;
                 let ds0 = 0.5 * (pts[0].dist(pts[1]) + pts[n - 2].dist(pts[n - 1]));
                 trace_streamline(start, self.te[k].bisector, ds0, n_wake[k], length, |p| {
                     self.field_velocity(p, alpha_deg, &gamma_inv)

@@ -1,6 +1,6 @@
 # Projektstatus
 
-Stand: 26.12.2026 (Status und Aufwand je Punkt, Mach-Grenzen).
+Stand: 26.12.2026 (Messungen zu Höchstauftrieb, Laminarprofil bei negativem Auftrieb und Mehrelement-Profilen; Suche nach dem Höchstauftrieb).
 
 ## Erreicht
 
@@ -11,6 +11,8 @@ Stand: 26.12.2026 (Status und Aufwand je Punkt, Mach-Grenzen).
 - **Akzeptanzkriterien** erfüllt und als Tests hinterlegt: scharfe gegen offene Hinterkante (Cl 1 %), GA(W)-1/GU25/NLF(1)-0215F mit 160 und 240 Panels (3 %), viskoser Auftriebsverlust nie negativ.
 - **Herkunft der Ergebnisse**: Punkte, Polaren und Mehrelement-Ergebnisse nennen Modus, Kaskadenstufe, Status, letzten Schritt und Gesamtaufwand (`info`); Rückfälle lassen sich verbieten (`forbid_fallback`), der Aufwand je Punkt begrenzen (`max_total_iterations`) und Rechnungen abbrechen (`…_cancellable`). Polaren behalten jeden Winkel als Zeile, ein verfehlter Zielauftrieb wird gemeldet. Tests in `tests/solution_status.rs`.
 - **Machzahl**: kleinster und kritischer Druckbeiwert, größte lokale Machzahl und Status (`mach_check`); Machzahlen über 0,85 werden abgelehnt. Widerstand und Grenzschicht bleiben inkompressibel.
+- **Suche nach dem Höchstauftrieb** (`find_max_lift`, auch kleinster Auftrieb): findet das Maximum einer 0,25°-Polare und hört dahinter auf; der Status unterscheidet Maximum und Ende der Lösungen. Tests in `tests/max_lift.rs`.
+- **Messprogramme** in `examples/` für alle folgenden Zahlen ([Hilfsskripte](docs/tools.md)).
 - Dokumentation in `README.md` und `docs/` (Verfahren, CLI, Verifikation, Grenzen, Newton-Kopplung, Hilfsskripte); CI auf Linux und Windows.
 
 ## Offene Punkte
@@ -21,28 +23,29 @@ Stand: 26.12.2026 (Status und Aufwand je Punkt, Mach-Grenzen).
 2. ~~Netzabhängige Konvergenz beim Tandem~~ (erledigt): Ursache war die Startlösung am Hinterkantenknoten (Punkt 1). Zusätzlich verschiebt die α-Fortsetzung die Grenzschichten jetzt mit dem Staupunkt (sonst lagen die dünnen Schichten des alten Staupunkts in schneller Strömung, H weit unter der Grenze, Schritt fast null). Tandem α = 0…8°: konvergiert bei 160/240/320 Panels, CL gleich auf 0,03 %, 10–62 Iterationen je Punkt (Test `viscous_tandem_independent_of_paneling`). Bei 240 Panels braucht α = 8° noch die Stufe mit festgehaltenem Umschlag (Umschlag auf der Unterseite des hinteren Elements erreicht die Hinterkante).
 3. ~~Langsame Konvergenz~~ (erledigt): Die Linearisierung war nicht schuld. Jeder Schritt, der den Umschlag in ein anderes Intervall schob, wurde halbiert; der halbe Schritt ließ den Umschlag liegen, der nächste volle Schritt wollte wieder springen, das Residuum fiel genau auf die Hälfte je Iteration. Jetzt wird nur noch gekürzt, wenn der Umschlag die letzte Bewegung umkehrt oder den Hinterkantenknoten erreicht bzw. verlässt. Tandem 160 Panels, α = 2°: 109 → 24 Iterationen.
 4. ~~Kein Rückfall~~ (erledigt): Rückfallkaskade wie beim Einzelprofil, gemeinsamer Code (`homotopy_params`, `re_continuation`). Ein Verdrängungskörper-Ergebnis für Mehrelement-Profile gibt es nicht; was auch die Kaskade nicht schafft, bleibt `NaN`. Beispiele: Spaltklappe 25° bei α = 4° konvergiert jetzt (CL 2,07), α = 0° nicht; Tandem bei Re = 10⁵: α = 4…12° konvergieren, 0° und 16° nicht (Re-Fortsetzung bleibt bei Re ≈ 1,2·10⁵ stehen).
-5. Nur Polarentyp 1; Umschlag `xtr_*` gilt für alle Elemente gleich (in x, nicht je Element in Sehnenkoordinaten).
+5. Auftrieb über dem reibungsfreien Wert bei kleinen Klappenwinkeln: geklärt (Verdrängungswirkung; unabhängig von Panelzahl und Nachlauflänge). Nur Polarentyp 1; Umschlag `xtr_*` gilt für alle Elemente gleich (in x, nicht je Element in Sehnenkoordinaten).
 
 ### Validierung Mehrelement gegen Messungen
 
-6. Messdaten liegen in `tests/data/multi/measured/` (Quellen und Herkunft in `README.md` dort). **Noch nicht gegen rustfoil ausgewertet, von keinem Test benutzt.** Alle Werte sind aus Diagrammen digitalisiert (±0,03–0,05 in Cp, ±0,03 in CL):
+6. Messdaten liegen in `tests/data/multi/measured/` (Quellen und Herkunft in `README.md` dort). **Ausgewertet** (`examples/multi_measured.rs`, `tests/multi_measured.rs`, Tabellen in [Verifikation](docs/validation.md)): NLR 7301 konvergiert fast überall (14 / 17 / 16 von 17 Winkeln mit 160 / 240 / 320 Panels), CL 0,10…0,20 über der Messung. GA(W)-1 und 30P30N haben an keinem Winkel eine viskose Lösung. Alle Werte sind aus Diagrammen digitalisiert (±0,03–0,05 in Cp, ±0,03 in CL):
    - NLR 7301 mit Klappe, Spalt 2,6 % (AGARD AR-303, Fall A9): Geometrie, CL/CM für α = 0–16° (CD nur bei 6°), Cp bei 6,0° und 13,1°, Umschlagorte.
    - GA(W)-1 mit 29 % Fowler-Klappe (NASA CR-2443): Geometrien 0/10/20/30/40°, Cp bei 20° Klappe für α = 0/5/10°, CL-Polaren (20° und eingefahren; Zuordnung der 20°-Kurve nur mittel sicher).
    - 30P30N (NASA TM-112858): Geometrie, Polare bei Re = 9·10⁶ (CL, CD, CM, α = 0–23°), Cp bei 8,12° und 21,29° (Re = 5·10⁶, also nicht passend zur Polare), nur Teil der Messstellen (123 bzw. 112 Punkte; Vorderkanten, Slat-Cove und Hinterkanten ausgelassen).
 
    Noch zu klären (vor einer Weitergabe der Daten oder einer Veröffentlichung als Validierung):
    - 30P30N-Geometrie stammt aus einem GPL-3-Repository unklarer Herkunft; NLR-7301-Geometrie von einer METU-Seite (Herkunft unklar); GA(W)-1-Hauptflügelaussparung rekonstruiert.
-   - Momentenbezugspunkt bei NLR und 30P30N nicht belegt (c/4 angenommen).
+   - **GA(W)-1: Geometrie und Messung passen nicht zusammen** (Messung 0,4 über dem reibungsfreien Auftrieb der Datei, auch mit unabhängigem Verfahren): Klappenstellung und Zuordnung am Bericht CR-2443 prüfen.
+   - Momentenbezugspunkt bei NLR und 30P30N nicht belegt; bei NLR stützt der Verlauf von ΔCM über CL die Annahme c/4 auf etwa 1 % der Tiefe.
    - Die NASA-Berichte sind gemeinfrei; AGARD AR-303: STO nennt Open Access, NTRS weist auf möglicherweise geschütztes Material hin.
    - Nicht beschafft: NLR mit 1,3 % Spalt, GA(W)-1 CD/CM, weitere GA(W)-1-Cp-Fälle, AGARD A2, NACA-Spaltklappen, 30P30N-Polare bei Re = 5·10⁶.
-   - Die Daten-Dateien wurden in rustfoil bisher nur eingelesen (reibungsfreie Rechnung läuft für alle drei Konfigurationen).
-7. Danach: reibungsfreie und viskose Rechnung gegen diese Daten, Tests mit Toleranzen passend zur Digitalisierungsgenauigkeit, Doku ergänzen.
+7. Danach: Panelverdichtung an den Ecken der Aussparungen (30P30N: reibungsfreies CL 2,30 / 1,99 / 1,81 mit 160 / 240 / 320 Panels), dann Konvergenz von Profilen mit Aussparung; Ursache des Auftriebsüberschusses am Hauptflügel beim NLR 7301. Ein Modell konfluenter Grenzschichten ist aus den heutigen Zahlen nicht begründbar.
 
 ### Einzelprofil (bekannt, akzeptiert)
 
 8. NACA 0009 mit 15°-Klappe bei α = −4°: Cd etwa 10 % über XFOIL (Ablöseblase am Klappenknick).
-9. Stall: CL bei 10…16° 0,03–0,06 unter XFOIL; NACA 0012 bei Re = 6·10⁶ (Umschlag bei 5 %) konvergiert bis 20° mit Newton (14° nur mit veränderter Schließung), aber CL,max 1,80 bei 18° statt gemessen 1,61 bei 17°, und der Auftrieb fällt danach viel langsamer als gemessen.
-10. Rechenzeit: ein Punkt, der die ganze Kaskade durchläuft, braucht 500–4500 Iterationen; die Einflussmatrizen je Winkel zu behalten spart nur 0–5 % ([Newton-Kopplung](docs/newton_coupling.md), Nachtrag 9). Eine Suche nach dem Höchstauftrieb fehlt noch. Polaren nur zwei Threads (je Richtung sequentiell); weitere Parallelisierung und `--tu` wurden bewusst nicht umgesetzt.
+9. Stall: CL bei 10…16° 0,03–0,06 unter XFOIL; NACA 0012 bei Re = 6·10⁶ (Umschlag bei 5 %) konvergiert bis 20° mit Newton (14° nur mit veränderter Schließung), aber CL,max 1,80 bei 18° statt gemessen 1,61 bei 17°, und der Auftrieb fällt danach viel langsamer als gemessen. Höchstauftrieb bei Re = 6·10⁶ für fünf Profile 8…26 % zu hoch. Ausgeschlossen sind Rückfall, Umschlagort, Umschlag-Schubspannung und Panelzahl; gestützt wird ein Anteil der Gleichgewichts-Schubspannung (A, B), beim NACA 0012 besteht aber über die Hälfte der Abweichung schon in anliegender Strömung. **Entscheidung nötig**, ob Messung oder XFOIL die Referenz ist, bevor eine Konstante geändert wird. Die Messwerte aus Report 824 sind abgelesene Einzelwerte und am Bericht nachzuprüfen.
+   - NLF(1)-0215F bei negativem Auftrieb: das frühe Ende ist keine Ablösung, sondern das Scheitern von Newton in der Vorderkantenblase der Unterseite. Nächster Schritt: Umschlag-Schubspannung abhängig von Intervalllänge zu Impulsverlustdicke (Empfehlung 5).
+10. Rechenzeit: ein Punkt, der die ganze Kaskade durchläuft, braucht 500–4500 Iterationen; die Einflussmatrizen je Winkel zu behalten spart nur 0–5 % ([Newton-Kopplung](docs/newton_coupling.md), Nachtrag 9). Polaren nur zwei Threads (je Richtung sequentiell); weitere Parallelisierung und `--tu` wurden bewusst nicht umgesetzt.
 
 ## Hinweise zur Weiterarbeit
 

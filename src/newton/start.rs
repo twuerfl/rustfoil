@@ -7,7 +7,8 @@ use crate::turbulent::{self, TurbState};
 
 /// Number of wake nodes for an element of `n` contour nodes.
 pub(super) fn wake_nodes(n: usize) -> usize {
-    (n / 5).max(20)
+    let nodes = (n / 5).max(20);
+    (nodes as f64 * crate::study::current().wake_node_factor).round() as usize
 }
 
 impl<'a> System<'a> {

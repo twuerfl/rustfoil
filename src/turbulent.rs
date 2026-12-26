@@ -16,11 +16,13 @@
 //! becomes singular, so the separated part is solved in inverse mode with prescribed `delta*`
 //! and `u_e` as unknown.
 
+use crate::study;
+
 /// G-beta locus constants A, B (equilibrium flows) and lag constant K.
-const GA: f64 = 6.70;
-const GB: f64 = 0.75;
-const GC: f64 = 18.0;
-const K_LAG: f64 = 5.6;
+pub(crate) const GA: f64 = 6.70;
+pub(crate) const GB: f64 = 0.75;
+pub(crate) const GC: f64 = 18.0;
+pub(crate) const K_LAG: f64 = 5.6;
 
 /// Shape-factor limits.
 const H_MIN: f64 = 1.05;
@@ -84,16 +86,17 @@ pub(crate) struct Closure {
 }
 
 pub(crate) fn closure(st: &TurbState, re: f64, ue: f64) -> Closure {
+    let k = study::current();
     let h = st.h;
     let rt = (re * ue * st.theta).max(200.0);
     let hs = hstar(h, rt);
     let hs_h = hstar_slope(h, rt);
     let cf = cf(h, rt);
     // Normalized wall slip velocity
-    let us = (0.5 * hs * (1.0 - (h - 1.0) / (GB * h))).clamp(0.0, 0.98);
+    let us = (0.5 * hs * (1.0 - (h - 1.0) / (k.g_b * h))).clamp(0.0, 0.98);
     let di = (cf * us + 2.0 * st.ctau * (0.995 - us) + 0.30 * (0.995 - us).powi(2) / rt) / hs;
-    let hkc = (h - 1.0 - GC / rt).max(0.01);
-    let ctcon = 0.5 / (GA * GA * GB);
+    let hkc = (h - 1.0 - k.g_c / rt).max(0.01);
+    let ctcon = 0.5 / (k.g_a * k.g_a * k.g_b);
     let cq = (ctcon * hs * (h - 1.0) * hkc * hkc / ((1.0 - us).max(0.01) * h * h * h)).sqrt();
     let dstar = h * st.theta;
     let delta = ((3.15 + 1.72 / (h - 1.0).max(0.05)) * st.theta + dstar).min(12.0 * st.theta);
@@ -122,11 +125,12 @@ pub(crate) fn ctau_at_transition(theta: f64, h: f64, re: f64, ue: f64) -> f64 {
 }
 
 pub(crate) fn lag_rate(st: &TurbState, c: &Closure, dlnue: f64) -> f64 {
-    let k = K_LAG * 1.333 / (1.0 + c.us);
-    let eq = ((st.h - 1.0) / (GA * st.h)).powi(2);
+    let par = study::current();
+    let k = par.k_lag * 1.333 / (1.0 + c.us);
+    let eq = ((st.h - 1.0) / (par.g_a * st.h)).powi(2);
     let dstar = st.h * st.theta;
     st.ctau / c.delta * k * (c.cq - st.ctau.sqrt())
-        + 2.0 * st.ctau * ((0.5 * c.cf - eq) / (GB * dstar) - dlnue)
+        + 2.0 * st.ctau * ((0.5 * c.cf - eq) / (par.g_b * dstar) - dlnue)
 }
 
 /// Largest sub-step for the explicit integration: changes per sub-step are limited to

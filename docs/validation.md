@@ -16,6 +16,8 @@ cargo test --release
 | `tests/measured_regression.rs` | 22 Windkanal-Messreihen (siehe unten): RMS ΔCL bei gleichem α und ΔCD bei gleichem CL je Messreihe |
 | `tests/multi_element.rs` | Reibungsfreies Mehrelement-Verfahren gegen die exakte Zwei-Element-Lösung von Williams (ARC R&M 3717, 1973): CL je Element und Cp |
 | `src/multi.rs` (Modultests `viscous_*`) | Viskose Mehrelement-Kopplung: weit entfernte Elemente gegen das Einzelprofil, Tandem bei 160/240/320 Panels, Spaltklappe 10° (Konvergenz, CL unter dem reibungsfreien Wert) |
+| `tests/max_lift.rs` | Suche nach dem Höchstauftrieb gegen Polaren in 0,25°-Schritten; dokumentierter Höchstauftrieb bei Re = 6·10⁶; NLF(1)-0215F aufrecht gegen gespiegelt |
+| `tests/multi_measured.rs` | NLR 7301 mit Klappe gegen Messung (CL, CM, Cp); Widerspruch zwischen Geometrie und Messung beim GA(W)-1; Auftrieb über dem reibungsfreien Wert |
 | `tests/trailing_edge.rs` | Intern geöffnete scharfe Hinterkante gegen ein bereits glatt geöffnetes Profil (Cl auf 1 %) |
 | `tests/mesh_independence.rs` | Grobe UIUC-Koordinaten (GA(W)-1, GU25, NLF(1)-0215F u. a.): Cl mit 160 und 240 Panels innerhalb 3 %, viskoser Auftriebsverlust nie negativ |
 
@@ -68,6 +70,76 @@ RMS über den Bereich anliegender Strömung, ΔCL bei gleichem α, ΔCD/CD bei g
 
 Beide Codes weichen ähnlich stark und meist in dieselbe Richtung ab: bei UIUC liegt CL rechnerisch etwa 0,05 zu hoch (≈ 0,4° Winkelversatz), die Klappen der UIUC-Modelle (Bandscharnier, Spaltabdeckung) wirken in der Messung deutlich schwächer als die ideal glatte Wölbklappe der Rechnung, und der Rauigkeitswiderstand der Stolperbänder ist nicht modelliert.
 
+## Höchstauftrieb bei Re = 6·10⁶
+
+`cargo run --release --example stall_set`. NACA 0012: Ladson (NASA TM 4074) mit Stolperband bei 5 %, Rechnung mit demselben Umschlag. Die übrigen Messwerte sind Einzelwerte für glatte Profile mit freiem Umschlag, **aus den Diagrammen von NACA Report 824 abgelesen**; sie sind aus `rustfoil-recommendations.md` übernommen und hier nicht am Bericht nachgeprüft.
+
+| Profil | Umschlag, M | gemessen | 160 Panels | 240 Panels |
+| :--- | :--- | :---: | :---: | :---: |
+| NACA 0012 | 5 %, 0,15 | 1,61 bei 17,1° | 1,802 bei 18,0° (+12 %) | 1,836 bei 19,5° (+14 %) |
+| NACA 0012 | 5 %, 0 | 1,61 bei 17,1° | 1,743 bei 18,0° (+8 %) | 1,771 bei 19,5° (+10 %) |
+| NACA 2412 | frei, 0 | 1,66 | 1,836 bei 17,75° (+11 %) | 1,855 bei 19,0° (+12 %) |
+| NACA 4412 | frei, 0 | 1,67 | 1,902 bei 17,75° (+14 %) | 1,908 bei 18,75° (+14 %) |
+| NACA 4415 | frei, 0 | 1,57 | 1,871 bei 19,25° (+19 %) | 1,874 bei 19,0° (+19 %) |
+| NACA 0009 (getrennt zu sehen) | frei, 0 | 1,32 | 1,658 bei 16,5° (+26 %) | 1,617 bei 17,5° (+22 %) |
+
+Herkunft der Punkte: Alle Maxima und alle Punkte der letzten 4° davor sind Newton-Lösungen der verlangten Gleichungen, vom Nachbarpunkt fortgesetzt. Ausnahmen mit veränderter Schließung: NACA 0012 mit Stolperband bei 14° und NACA 0009 bei 12° (je 160 Panels). `hybrid` kommt nur bei NACA 0009 ab 21° vor (160 Panels), hinter dem Maximum.
+
+NACA 0012, M = 0,15, gegen die Messung bei denselben Winkeln (160 Panels; $x_{sep}$ Oberseite):
+
+| α | CL gemessen | CL gerechnet | Verhältnis | | α (ganze Grad) | $x_{sep}$ 160 | $x_{sep}$ 240 |
+| :---: | :---: | :---: | :---: | --- | :---: | :---: | :---: |
+| 4,04° | 0,432 | 0,463 | 1,07 | | 16° | 1,00 | 1,00 |
+| 10,12° | 1,071 | 1,139 | 1,06 | | 17° | 0,99 | 0,98 |
+| 14,22° | 1,437 | 1,554 | 1,08 | | 18° | 0,90 | 0,89 |
+| 17,13° | 1,612 | 1,774 | 1,10 | | 19° | 0,71 | 0,80 |
+| 18,02° | 0,997 | 1,801 | 1,81 | | 20° | 0,46 | 0,67 |
+
+Einfluss der Konstanten (`lag_sensitivity`, 160 Panels, M = 0), Änderung des Höchstauftriebs bei ±20 %; rechts die Änderung des Widerstands bei 4°. A, B, C sind die Konstanten der Gleichgewichtsbeziehung G-β, K die Rate der Lag-Gleichung.
+
+| Konstante | 0012 | 0009 | 2412 | 4412 | 4415 | CD bei 4° |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: |
+| K −20 % / +20 % | −2 / +1 % | 0 / +2 %¹ | −3 / +2 % | −3 / +2 % | −4 / +3 % | ±0,4 % |
+| A −20 % / +20 % | +8 %¹ / −14 % | ¹ / −11 % | +10 %¹ / −14 % | +19 / −15 % | +20 / −16 % | +8 … +10 / −9 … −7 % |
+| B −20 % / +20 % | +5 %¹ / −6 % | ¹ / −4 % | +4 / −6 % | +6 / −7 % | +9 / −8 % | +1 / −1 % |
+| C −20 % / +20 % | 0 / 0 % | 0 / 0 % | 0 / 0 % | 0 / 0 % | 0 / 0 % | ±0,4 % |
+| Umschlag-Schubspannung −20 % / +20 % | +0,3 / −0,3 % | +0,6 % / ¹ | +0,2 / −0,1 % | 0 / 0 % | 0 / 0 % | 0 % |
+
+¹ Suche nicht zwischen zwei fallenden Ästen abgeschlossen oder bester Punkt mit veränderter Schließung (kein verlässlicher Wert; ohne Zahl: Ende schon bei 10,5…10,75°, kein Maximum).
+
+Was die Zahlen stützen und was sie ausschließen:
+
+- **Ausgeschlossen als Ursache**: der Rückfall auf `hybrid` und die veränderte Schließung (keiner der Punkte am Maximum); freier gegen festen Umschlag (nahe dem Maximum liegt der Umschlag bei x < 0,01, beide Rechnungen stimmen überein); die Schubspannung am Umschlag (≤ 0,6 %); die Konstante C.
+- **Die Panelzahl erklärt den Fehler nicht**: 240 statt 160 Panels ändern das Maximum um höchstens 2,5 %, verschieben aber seinen Winkel um bis zu 1,5°.
+- **Beim NACA 0012 besteht über die Hälfte der Abweichung schon in anliegender Strömung** (6–7 % bei 4…10°, davon etwa 2 Punkte aus der Karman-Tsien-Korrektur). Dieser Teil kommt nicht aus der Ablösung; ob er in der Rechnung oder im Windkanal (Korrekturen) liegt, ist hier nicht zu entscheiden. Für die anderen Profile fehlt eine gemessene Auftriebskurve zum Vergleich.
+- **Gestützt wird ein Anteil der turbulenten Schließung**, und zwar der Gleichgewichts-Schubspannung (A, B), nicht der Lag-Rate: K müsste weit mehr als 20 % geändert werden. A wirkt stark, verschiebt aber den Widerstand in anliegender Strömung um 7–9 %, der bei Re = 10⁶ auf 1–2 % zu XFOIL passt. Das ist ein Gradient, kein Korrekturvorschlag.
+- **Der gemessene Abriss ist von anderer Art**: Ladson verliert zwischen 17,1° und 18,0° 0,61 an Auftrieb; gerechnet wandert die Ablösung von der Hinterkante allmählich nach vorn, und CL fällt um 0,04 je Grad.
+- **NACA 0009** hat die größte Abweichung. Ein Abriss an der Vorderkante würde dazu passen; belegt ist er damit nicht. NACA 4415, das dickste Profil, liegt mit 19 % an zweiter Stelle, die Abweichung ist also keine reine Funktion der Dicke.
+
+### Suche nach dem Höchstauftrieb
+
+`find_max_lift` geht ab 5° in 1°-Schritten vor, bis der Auftrieb fällt, halbiert die Schritte um den besten Punkt bis 0,25° und hört auf (`MaxLiftSearch::minimum()` sucht den kleinsten Auftrieb). In neun Fällen (NACA 0009 bis 23012, Re = 5·10⁵…6·10⁶) fand sie das Maximum der Polare in 0,25°-Schritten auf 10⁻⁴ genau, mit 5–49 % weniger Iterationen als eine Polare bis 20° in 1°-Schritten (kleiner Gewinn, wo das Maximum nahe 20° liegt oder ein teurer Punkt davor). 2°- und 4°-Schritte brauchten meist mehr Iterationen. Der Status unterscheidet ein Maximum (`Found`) vom Ende der Lösungen (`NoSolutionBeyond`) und vom Ende des Bereichs.
+
+## Laminarprofil bei negativem Auftrieb
+
+NLF(1)-0215F von +8 bis −14°, aufrecht und gespiegelt (`cargo run --release --example nlf_inverted`). Kleinster Auftrieb der Suche; „streng“: nur Lösungen der verlangten Gleichungen (`forbid_fallback`).
+
+| Re | Panels | streng | Newton, auch mit veränderter Schließung | Winkel mit veränderter Schließung | `hybrid` |
+| :---: | :---: | :--- | :--- | :--- | :--- |
+| 4,5·10⁶ | 160 | endet: +0,02 bei −5,5° | −0,712 bei −12,75° | −3, −6, −7° | −14° |
+| 4,5·10⁶ | 240 | −0,782 bei −14,25° | −0,782 bei −14,25° | – | – |
+| 4,5·10⁶ | 320 | −0,910 bei −15,25° | −0,831 bei −13,75° | −14° | – |
+| 8·10⁶ | 160 | endet: +0,30 bei −3,25° | endet: +0,18 bei −4,25° | −4, −10° | −5…−9° |
+| 8·10⁶ | 240 | endet: −0,12 bei −6,75° | −1,133 bei −17,5° | −4, −7…−9° | – |
+| 8·10⁶ | 320 | endet: −0,46 bei −9,75° | −1,230 bei −18,75° | −10, −11° | – |
+
+- **Ablösung als Ursache des frühen Endes: ausgeschlossen.** An allen Punkten, an denen die strenge Suche endet, liegt die Strömung bis zur Hinterkante an ($x_{sep}$ = 1,0). Ablösung setzt erst bei −13…−14° (Re = 4,5·10⁶) ein.
+- **Gestützt: Newton scheitert am vollen Wert der Umschlag-Schubspannung** in der kurzen Vorderkantenblase der Unterseite (Umschlag bei x = 0,006…0,012, siehe [Newton-Kopplung](newton_coupling.md), Nachtrag 6). Mit dem halben Wert gibt es dort meist eine Lösung, die auf dem Verlauf der Nachbarpunkte liegt; nur bei Re = 8·10⁶ und 160 Panels fehlt sie an fünf Winkeln, und bei Re = 4,5·10⁶ und −14° an einem. Welche Winkel scheitern, wechselt mit Panelzahl und Re.
+- **Ein Abbruchkriterium des aufrufenden Programms, das solche Punkte verwirft, macht daraus ein scheinbares Ende der Auftriebskurve.** Beide Ursachen wirken zusammen. Das Kriterium von MULABIT selbst wurde nicht nachgerechnet; seine Werte (Betrag 0,26…0,46) liegen in der Größenordnung der strengen Suche.
+- `hybrid`-Punkte liegen um 0,11 neben der Kurve; sie dürfen nicht in die Suche eingehen.
+- Aufrecht und gespiegelt stimmen auf 2·10⁻⁵ in CL überein. Ausnahme Re = 8·10⁶, 160 Panels, −10, −11 und −13°: dort führen Rundungsunterschiede in verschiedene Stufen der Kaskade (CL bis 0,30 auseinander).
+- Der gefundene kleinste Auftrieb selbst ist netzabhängig (Re = 4,5·10⁶: −0,71…−0,83) und nicht mit einer Messung verglichen (Daten liegen nicht im Repository).
+
 ## Mehrelement-Profile
 
 Reibungsfrei, 480 Panels je Bezugstiefe, gegen die exakte konforme Abbildung von Williams (Hauptflügel + Klappe, Daten und Quelle in `tests/data/multi/`):
@@ -87,7 +159,7 @@ Cp an den Tabellenpunkten im Median auf 0,003 genau; größere Abweichungen nur 
 
 ### Viskos (experimentell)
 
-Noch nicht gegen Messungen geprüft, nur auf Konvergenz und Plausibilität. Re = 10⁶, Ncrit = 9.
+Konvergenz und Plausibilität, Re = 10⁶, Ncrit = 9 (Vergleich mit Messungen weiter unten).
 
 Tandem aus zwei NACA 2412 (zweites Element 0,5c hinter und 0,3c über der Hinterkante des ersten), Bezugstiefe 1, CL je Panelzahl:
 
@@ -107,4 +179,44 @@ Spaltklappe: NACA 2412 mit NACA 0012-Klappe (0,3c, 10° ausgeschlagen, Nase bei 
 | 8° | 1,642 | 1,726 | 0,0204 |
 | 12° | 1,965 | 2,175 | 0,0352 |
 
-Bei α = −4° liegt CL viskos über dem reibungsfreien Wert; die Ursache ist offen (siehe [Grenzen](limitations.md#mehrelement-profile)).
+Bei α = −4° liegt CL viskos um 0,025 über dem reibungsfreien Wert (`cargo run --release --features study --example wake_study`):
+
+- **Kein Diskretisierungsfehler**: 0,0247 / 0,0248 / 0,0248 / 0,0251 mit 160 / 240 / 320 / 480 Panels. **Kein Einfluss der Nachlauflänge**: 0,0247…0,0249 mit 0,5 / 1 / 2 / 4 Tiefen. Bei 5° Klappe ebenso (α = 0°: 0,0136…0,0140; mit 2 Tiefen und doppelter Knotenzahl 0,0088). Dort scheitern lange Nachläufe mit zu wenig Knoten (`NaN` bei 2 und 4 Tiefen).
+- **Gestützt: Verdrängungswirkung.** Der Auftrieb eines Elements steigt durch Reibung, wenn seine Grenzschicht an der Hinterkante unten dicker ist als oben. Beim Einzelprofil NACA 2412 geschieht dasselbe (α = −2°: reibungsfrei 0,019, viskos +0,010; δ* unten um 0,002 dicker). Das Vorzeichen der Änderung an der Klappe folgt in 16 von 18 Rechnungen dem Unterschied der Verdrängungsdicken; die zwei Ausnahmen liegen nahe null. „Viskos über reibungsfrei“ ist bei kleinem Auftrieb also kein Kennzeichen eines Fehlers.
+
+### Gegen Windkanalmessungen
+
+`cargo run --release --example multi_measured`; Daten in `tests/data/multi/measured/` (digitalisiert, CL ±0,03…0,05, Cp ±0,05), Bezug eingefahrene Tiefe. Je Punkt höchstens 3000 Iterationen; was mehr braucht, zählt als nicht konvergiert.
+
+| Fall | konvergierte Winkel (160 / 240 / 320 Panels) | Ergebnis |
+| :--- | :---: | :--- |
+| NLR 7301, Klappe 20°, Re = 2,51·10⁶ | 14 / 17 / 16 von 17 | siehe unten; mit 160 Panels drei davon (1, 2, 3°) mit veränderter Schließung |
+| GA(W)-1, Fowler-Klappe 20°, Re = 2,2·10⁶ | 0 / 0 / 0 von 6 | keine viskose Lösung; Geometrie und Messung widersprechen sich |
+| 30P30N, Re = 9·10⁶ | 0 / 0 / 0 von 21 | keine viskose Lösung |
+
+**NLR 7301** (240 Panels):
+
+| α | CL gemessen | CL viskos | ΔCL | CL reibungsfrei | CM gemessen | CM viskos (c/4) |
+| :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| 0° | 1,636 | 1,738 | +0,10 | 1,858 | −0,458 | −0,485 |
+| 4° | 2,167 | 2,289 | +0,12 | 2,450 | −0,471 | −0,499 |
+| 6° | 2,414 | 2,544 | +0,13 | 2,746 | −0,472 | −0,498 |
+| 10,1° | 2,875 | 3,061 | +0,19 | 3,359 | −0,463 | −0,489 |
+| 12,1° | 3,063 | 3,255 | +0,19 | 3,661 | −0,450 | −0,468 |
+| 14,1° | 3,193 | 3,204 | +0,01 | 3,966 | −0,427 | −0,393 |
+| 15,1° | 2,029 | 3,130 | +1,10 | 4,120 | −0,521 | −0,364 |
+
+Der gerechnete Auftrieb liegt um 0,10…0,20 (5–7 %) über der Messung, also deutlich über der Ablesegenauigkeit; er unterscheidet sich zwischen 160, 240 und 320 Panels um höchstens 0,05 (bis 12,1°). Das Maximum liegt bei 3,26 (240 und 320 Panels; 160: 3,21) gegen 3,19, den plötzlichen Abriss zwischen 14,1° und 15,1° gibt die Rechnung nicht wieder. CD bei 6° (nur zur Information): 0,0221 / 0,0235 / 0,0218 gegen 0,0229.
+
+Cp gerechnet − gemessen (Median des Betrags, viskos / reibungsfrei):
+
+| α | Hauptflügel oben | Hauptflügel unten | Klappe oben | Klappe unten |
+| :---: | :---: | :---: | :---: | :---: |
+| 6,0° | 0,07 / 0,06 | 0,08 / 0,11 | 0,02 / 0,09 | 0,03 / 0,06 |
+| 13,1° | 0,14 / 0,44 | 0,06 / 0,15 | 0,09 / 0,27 | 0,03 / 0,05 |
+
+Die Klappe stimmt bei 6° innerhalb der Ablesegenauigkeit, der Überschuss sitzt am Hauptflügel. Der Umschlag am Hauptflügel oben liegt bei x = 0,037 (gemessen 0,027…0,040), unten bei 0,696 (0,635…0,675), an der Klappe bei 1,105 (1,063…1,081). Momentenbezug: ΔCM bleibt bei −0,025…−0,03, während CL von 1,6 auf 3,0 steigt; ein um Δx verschobener Bezugspunkt ergäbe eine Änderung um Δx·ΔCL. Die Annahme c/4 ist damit auf etwa 1 % der Tiefe gestützt, aber nicht belegt. Ob die fehlenden konfluenten Grenzschichten den Überschuss verursachen, zeigen diese Zahlen nicht; ein Überschuss ähnlicher Größe besteht auch beim NACA 0012 ohne Klappe.
+
+**GA(W)-1**: Der gemessene Auftrieb (1,80 bei 0°, 2,98 bei 10°; aus den Drücken 1,95 und 3,18) liegt weit **über** dem reibungsfreien Auftrieb der Koordinatendatei (1,36 und 2,8). Ein unabhängiges Panelverfahren (`tools/hess_smith.py`) gibt 1,40 und 2,80, mit gerade verkleideter Aussparung 1,38 und 2,79. Rechenfehler und die rekonstruierte Aussparung scheiden damit als Ursache aus; Klappenstellung oder Zuordnung der Messung passen nicht zur Datei. Die Datei für 30° ergäbe reibungsfrei 2,13…2,17 bei 0°, was zur Messung passen würde. Bis das am Bericht geklärt ist, taugt der Fall nicht zur Prüfung. Die viskose Rechnung konvergiert auch mit freiem Umschlag und verkleideter Aussparung nicht (240 Panels, α = 0; 2,5; 5; 10°).
+
+**30P30N**: Newton scheitert an jedem Winkel, meist schon nach weniger als 100 Iterationen (320 Panels: 200–750), mit divergierenden Zuständen. Schon die reibungsfreie Lösung ist auf der Panelierung der viskosen Rechnung nicht netzunabhängig: CL bei 0° 2,30 / 1,99 / 1,81 mit 160 / 240 / 320 Panels, gegen 2,13 mit dem unabhängigen Verfahren auf den Punkten der Datei. Die Panels sind nur an Vorder- und Hinterkante verdichtet, nicht an den Ecken der Aussparungen. Das ist vor einer viskosen Auswertung zu beheben.

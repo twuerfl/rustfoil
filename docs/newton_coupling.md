@@ -359,6 +359,18 @@ Hinterkantenwerte (Massenerhaltung).
   - Abbruch während der Rechnung (Merker nach 50, 300 und 700 ms gesetzt; Klappe 40°,
     Spaltklappe 25°, Polare): Rückkehr nach höchstens 27 ms, bei Last auf dem Rechner.
 
+  Nachtrag 10 (Messungen, keine Änderung der Gleichungen):
+  - Höchstauftrieb, NLF(1)-0215F bei negativem Auftrieb, Mehrelement-Fälle gegen Messungen:
+    Tabellen und Schlüsse in `docs/validation.md`. Konstanten für die Empfindlichkeitsstudien
+    sind nur mit dem Cargo-Feature `study` veränderbar; ohne es sind die Ergebnisse
+    bitgleich (geprüft an vier Polaren und zwei Mehrelement-Punkten).
+  - Suche nach dem Höchstauftrieb, verworfen: Schritte von 2° und 4° (Schritte scheitern und
+    werden halbiert, meist mehr Iterationen als mit 1°); Punkte mit veränderter Schließung
+    ausschließen (NACA 0009 endet dann bei 10,25°, NLF(1)-0215F bei −3…−10°).
+  - Gescheitert: GA(W)-1 mit Fowler-Klappe und 30P30N konvergieren mit 160, 240 und 320
+    Panels an keinem Winkel; GA(W)-1 auch nicht mit gerade verkleideter Aussparung und
+    freiem Umschlag. Die Aussparung allein erklärt das Scheitern dort also nicht.
+
   Im Bereich anliegender Strömung ist Newton genauer, bei hohen Anstellwinkeln schlechter
   (zu frühe Ablösung, nicht konvergierte Punkte), deshalb bleibt der bisherige Löser
   Standard. Offen: hohe Anstellwinkel; nicht konvergierte Punkte bei negativen Winkeln

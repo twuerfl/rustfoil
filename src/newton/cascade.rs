@@ -86,7 +86,7 @@ pub(crate) fn sweep_alpha(
 }
 
 /// Solver on the airfoil repaneled for the coupling.
-fn coupling_solver(solver: &PanelSolver) -> Result<PanelSolver> {
+pub(crate) fn coupling_solver(solver: &PanelSolver) -> Result<PanelSolver> {
     let n_panels = solver.n_nodes - 1;
     PanelSolver::new(solver.airfoil.repanel_for_coupling(n_panels)?)
 }
@@ -95,7 +95,7 @@ fn coupling_solver(solver: &PanelSolver) -> Result<PanelSolver> {
 /// neighbouring point) if given, else (and if that fails) from the displacement-body
 /// result. Returns the result and, if Newton converged, its state. All iterations are
 /// counted in `effort`; once it stops the point, no further attempt is started.
-fn point(
+pub(crate) fn point(
     coupled: &PanelSolver,
     alpha_deg: f64,
     cond: &OperatingConditions,

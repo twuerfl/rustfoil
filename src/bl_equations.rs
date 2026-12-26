@@ -71,7 +71,7 @@ impl Params {
             n_crit,
             h_tr_max: H_TR_MAX,
             af_sep: AF_SEP,
-            ctau_tr_factor: CTAU_TR_FACTOR,
+            ctau_tr_factor: crate::study::current().ctau_tr_factor,
         }
     }
 }

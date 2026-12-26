@@ -1,6 +1,6 @@
 # Windkanal-Messdaten für 2D-Mehrelementprofile
 
-**Noch nicht für Tests verwendet.** Die Daten sind gesammelt, aber noch nicht gegen rustfoil ausgewertet (siehe `Status.md`). Vor einer Weitergabe außerhalb dieses Repositorys die Herkunfts- und Lizenzhinweise unten beachten; die Geometrie `30p30n.dat` stammt aus einem GPL-3-Repository (Lizenztext in `30P30N_GEOMETRY_LICENSE.txt`).
+Ausgewertet mit `examples/multi_measured.rs`, NLR 7301 und der Widerspruch beim GA(W)-1 in `tests/multi_measured.rs` (Ergebnisse in `docs/validation.md`). Vor einer Weitergabe außerhalb dieses Repositorys die Herkunfts- und Lizenzhinweise unten beachten; die Geometrie `30p30n.dat` stammt aus einem GPL-3-Repository (Lizenztext in `30P30N_GEOMETRY_LICENSE.txt`).
 
 Alle Messwerte sind **aus Plots digitalisiert**, wenn nichts anderes steht. In keiner der Quellen gibt es frei verfügbare Messwerttabellen. Die Genauigkeitsangaben sind meine Abschätzungen aus der Digitalisierung (Pixelauflösung, Achsenkalibrierung). Die Messunsicherheit des Experiments kommt on top.
 

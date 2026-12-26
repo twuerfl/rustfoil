@@ -38,7 +38,7 @@ mod tests;
 mod transition;
 
 use cache::CachedSolver;
-pub(crate) use cascade::{solve_viscous, sweep_alpha};
+pub(crate) use cascade::{coupling_solver, point, solve_viscous, sweep_alpha};
 use iteration::solve;
 pub(crate) use multi::multi_point;
 

@@ -92,7 +92,7 @@ impl PolarRow {
     }
 
     /// Row of a point that ended with an error: all values NaN, status `Failed`.
-    fn failed(alpha_deg: f64, cond: &OperatingConditions) -> Self {
+    pub(crate) fn failed(alpha_deg: f64, cond: &OperatingConditions) -> Self {
         let info = SolutionInfo::new(cond.mode, PointStatus::Failed, f64::NAN);
         let point = AeroPointResult::without_solution(alpha_deg, cond, f64::NAN, info);
         Self::from(&point)

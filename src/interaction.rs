@@ -270,9 +270,14 @@ impl PanelSolver {
             0.5 * (pts[0].y + pts[n - 1].y),
         );
         let ds0 = 0.5 * (self.panel_lengths[0] + self.panel_lengths[n - 2]);
-        trace_streamline(start, self.te_dir, ds0, n_wake, WAKE_LENGTH, |p| {
-            self.field_velocity(p, alpha_deg, gamma)
-        })
+        trace_streamline(
+            start,
+            self.te_dir,
+            ds0,
+            n_wake,
+            crate::study::current().wake_length,
+            |p| self.field_velocity(p, alpha_deg, gamma),
+        )
     }
 
     /// Build the interaction matrices for `alpha_deg` with `n_wake` wake nodes.
