@@ -403,7 +403,10 @@ pub(super) fn solve(
         );
     }
 
-    effort.last_step.set(last_step);
+    // An attempt stopped before its first iteration leaves the record of the one before
+    if iterations > 0 {
+        effort.last_step.set(last_step);
+    }
     let mut sol = sys.solution(alpha_deg, converged, iterations);
     sol.last_step = last_step;
     sol.attempt = attempt(freeze);

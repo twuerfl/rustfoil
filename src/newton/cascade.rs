@@ -251,6 +251,7 @@ fn point(
             res.info.stage = Some(CascadeStage::DisplacementBody);
         } else {
             res.info.mode_used = cond.mode;
+            res.info.last_step = effort.last_step.get();
         }
         if let Some(reason) = effort.stopped() {
             res.info.status = reason;

@@ -115,6 +115,16 @@ fn no_point_exceeds_the_effort_limit() {
         assert_eq!(r.cl.is_finite(), limit > 0, "limit {limit}: {}", r.cl);
     }
 
+    // The last step is that of the last attempt with an iteration
+    let strict = OperatingConditions {
+        max_total_iterations: Some(100),
+        forbid_fallback: true,
+        ..conditions(2.76e6)
+    };
+    let r = solver.solve_viscous(0.0, &strict).unwrap();
+    assert_eq!(r.info.status, PointStatus::EffortLimit);
+    assert!(r.cl.is_nan() && r.info.last_step.is_finite());
+
     // Sweeps keep every angle, whatever happens to it
     let foil = builtin_airfoil("0012", 120).unwrap();
     let cond = OperatingConditions {
@@ -124,6 +134,7 @@ fn no_point_exceeds_the_effort_limit() {
     let polar = Polar::sweep_alpha(&foil, &cond, 0.0, 20.0, 4.0).unwrap();
     assert_eq!(polar.rows.len(), 6);
     assert!(polar.rows.iter().all(|r| r.info.total_iterations <= 40));
+    assert!(polar.rows.iter().all(|r| r.info.last_step.is_finite()));
     let count = |s: PointStatus| polar.rows.iter().filter(|r| r.info.status == s).count();
     assert!(count(PointStatus::Converged) >= 1 && count(PointStatus::EffortLimit) >= 1);
 
