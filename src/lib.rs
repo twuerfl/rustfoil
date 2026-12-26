@@ -15,6 +15,7 @@ mod bordered_lu;
 pub mod boundary_layer;
 pub mod catalog;
 pub mod compressibility;
+mod cove;
 pub mod error;
 mod interaction;
 pub mod max_lift;

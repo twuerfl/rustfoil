@@ -637,6 +637,45 @@ pub(crate) fn solve_interval(
     None
 }
 
+/// Solve the interval equations for node `b` with the edge velocity responding to its mass
+/// defect, `u_e = u0 + g m` (`law = (u0, g)`), by Newton's method, starting from `guess`.
+pub(crate) fn solve_interval_coupled(
+    a: &Node,
+    guess: Node,
+    sp: Span,
+    regime: Regime,
+    law: (f64, f64),
+    p: &Params,
+) -> Option<Node> {
+    let (u0, g) = law;
+    let mut b = guess;
+    b.ue = u0 + g * b.m;
+    for _ in 0..40 {
+        if b.ue <= 0.0 {
+            return None;
+        }
+        let (r, j) = jacobian(a, &b, sp, regime, p);
+        let m = [0, 1, 2].map(|i| [j[i][4], j[i][5], j[i][6] + g * j[i][7]]);
+        let dx = solve3(m, [-r[0], -r[1], -r[2]])?;
+        let mut lim: f64 = 1.0;
+        lim = lim.min(0.5 * b.theta / dx[1].abs().max(1e-300));
+        lim = lim.min(0.5 * b.m / dx[2].abs().max(1e-300));
+        lim = lim.min(0.5 * b.ue / (g * dx[2]).abs().max(1e-300));
+        if regime != Regime::Laminar {
+            lim = lim.min(0.5 * b.s1 / dx[0].abs().max(1e-300));
+        }
+        b.s1 += lim * dx[0];
+        b.theta += lim * dx[1];
+        b.m += lim * dx[2];
+        b.ue = u0 + g * b.m;
+        let rel = (dx[1] / b.theta).abs().max((dx[2] / b.m).abs());
+        if rel < 1e-8 {
+            return Some(b);
+        }
+    }
+    None
+}
+
 /// Largest shape factor of the direct march (laminar / turbulent); beyond it the march
 /// switches to inverse mode.
 const H_DIRECT_LAMINAR: f64 = 3.8;

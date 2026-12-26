@@ -740,6 +740,22 @@ impl MultiPanelSolver {
         self.sweep_viscous_effort(alphas, cond, None)
     }
 
+    /// Different viscous solutions at one operating point, largest lift first; empty if there
+    /// is none. Near the separation of a flap, the equations can have several solutions (flap
+    /// attached or separated). `solve_viscous` returns the first one its cascade reaches,
+    /// `sweep_viscous` the one that continues the neighbouring point; which one that is can
+    /// depend on the paneling. This search starts from five different states; more than one
+    /// entry shows that the point is ambiguous, a single entry does not prove the opposite. The
+    /// effort limit of `cond` applies to each start; no solution with the modified closure.
+    pub fn viscous_branches(
+        &self,
+        alpha_deg: f64,
+        cond: &OperatingConditions,
+    ) -> Result<Vec<MultiViscousResult>> {
+        cond.check_viscous()?;
+        Ok(crate::newton::multi_branches(self, alpha_deg, cond))
+    }
+
     /// `sweep_viscous` with a cancellation flag; the angles not reached are returned with
     /// the status `PointStatus::Cancelled`.
     pub fn sweep_viscous_cancellable(

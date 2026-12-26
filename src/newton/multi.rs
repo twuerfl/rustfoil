@@ -90,6 +90,77 @@ fn sync(systems: &mut [System]) {
     }
 }
 
+/// Relaxation and largest number of the sweeps of a starting solution.
+#[derive(Clone, Copy)]
+pub(crate) struct Sweeps {
+    relaxation: f64,
+    count: usize,
+}
+
+/// Sweeps tried one after the other as starting solutions. The sweeps need not converge, and
+/// which of the two leads to a solution varies from case to case: they serve as two different
+/// starting points (measured on the flap benchmark, docs/newton_coupling.md).
+const SWEEPS: [Sweeps; 2] = [
+    Sweeps {
+        relaxation: 0.4,
+        count: 30,
+    },
+    Sweeps {
+        relaxation: 1.0,
+        count: 20,
+    },
+];
+
+/// Sweeps before the best state is recorded (the first ones start from the states of the
+/// march, their changes say little).
+const SWEEPS_UNRATED: usize = 2;
+
+/// Largest relative change at which the sweeps end; Newton does the rest.
+const SWEEP_TOL: f64 = 0.03;
+
+/// Improve the starting states by quasi-simultaneous sweeps over all elements (see `quasi`) and
+/// load the states of the sweep with the smallest change.
+fn sweep(systems: &mut [System], how: Sweeps, effort: &Effort) {
+    let mut best = (f64::INFINITY, Vec::new());
+    for it in 0..how.count {
+        if effort.stopped().is_some() {
+            break;
+        }
+        let mut change = 0.0_f64;
+        for k in 0..systems.len() {
+            change = change.max(systems[k].quasi_simultaneous_sweep(how.relaxation));
+            sync(systems);
+        }
+        for s in systems.iter_mut() {
+            if s.locate_stagnation() {
+                s.forced_transition();
+            }
+            s.reset_first_nodes();
+        }
+        sync(systems);
+        if change < best.0 && it >= SWEEPS_UNRATED {
+            let states = systems
+                .iter()
+                .map(|s| (s.x.clone(), s.regime.clone(), s.stag_index));
+            best = (change, states.collect());
+        }
+        if change < SWEEP_TOL {
+            break;
+        }
+    }
+    for (s, (x, regime, stag_index)) in systems.iter_mut().zip(best.1) {
+        (s.x, s.regime, s.stag_index) = (x, regime, stag_index);
+    }
+    sync(systems);
+    for s in systems.iter_mut() {
+        s.locate_stagnation();
+        s.forced_transition();
+        s.limit_shape_factor();
+        s.mark_transition_nodes();
+    }
+    sync(systems);
+}
+
 /// First turbulent node of each surface (upper, lower); for a laminar surface the node
 /// beyond its trailing edge (-1 or `n`).
 fn transition_nodes(s: &System) -> [isize; 2] {
@@ -158,6 +229,8 @@ impl TransitionMoves {
 pub(crate) enum MultiStart<'a> {
     /// Local march with the inviscid edge velocities.
     March,
+    /// Local march, improved by quasi-simultaneous sweeps (`quasi`).
+    Sweeps(Sweeps),
     /// Converged state of a neighbouring operating point.
     Previous(&'a MultiNewtonState),
 }
@@ -166,7 +239,7 @@ impl<'a> MultiStart<'a> {
     /// Starting solution of element `k`.
     fn element(self, k: usize) -> Start<'a> {
         match self {
-            MultiStart::March => Start::March,
+            MultiStart::March | MultiStart::Sweeps(_) => Start::March,
             MultiStart::Previous(st) => Start::Previous(&st.elements[k].state),
         }
     }
@@ -210,6 +283,9 @@ fn solve_multi(
         s.finish_start(m);
     }
     sync(&mut systems);
+    if let MultiStart::Sweeps(how) = start {
+        sweep(&mut systems, how, effort);
+    }
 
     let mut dense = vec![false; dim];
     for s in &systems {
@@ -460,7 +536,23 @@ struct Cascade<'a> {
 /// Smallest incidence step [deg] of the continuation between operating points.
 const CONT_STEP_MIN: f64 = 0.25;
 
-impl Cascade<'_> {
+impl<'a> Cascade<'a> {
+    fn new(
+        solver: &'a MultiPanelSolver,
+        alpha: f64,
+        cond: &'a OperatingConditions,
+        effort: &'a Effort<'a>,
+    ) -> Self {
+        Self {
+            solver: CachedMultiSolver::new(solver),
+            alpha,
+            cond,
+            xtr: [cond.xtr_upper, cond.xtr_lower],
+            effort,
+            first_failed: RefCell::new(None),
+        }
+    }
+
     /// Free transition first, then with the transition held at first.
     fn run(&self, alpha: f64, p: Params, start: MultiStart<'_>) -> Option<MultiNewtonSolution> {
         for freeze in [false, true] {
@@ -499,24 +591,31 @@ impl Cascade<'_> {
     }
 
     /// Converged solution with the parameters `p`: from `prev` by continuation if given,
-    /// else without a neighbouring state (local march); if that fails, by continuation from
+    /// else without a neighbouring state (`fresh`); if that fails, by continuation from
     /// zero incidence.
     fn solve_point(&self, p: Params, prev: Option<&MultiNewtonState>) -> Option<Staged> {
         let alpha = self.alpha;
         prev.and_then(|st| self.continuation(p, st, alpha))
             .map(|sol| (CascadeStage::Neighbour, sol))
-            .or_else(|| {
-                self.run(alpha, p, MultiStart::March)
-                    .map(|sol| (CascadeStage::Start, sol))
-            })
+            .or_else(|| self.fresh(alpha, p).map(|sol| (CascadeStage::Start, sol)))
             .or_else(|| {
                 if alpha.abs() < CONT_STEP_MIN || prev.is_some() {
                     return None;
                 }
-                let anchor = self.run(0.0, p, MultiStart::March)?;
+                let anchor = self.fresh(0.0, p)?;
                 self.continuation(p, &anchor.state, alpha)
                     .map(|sol| (CascadeStage::ZeroIncidence, sol))
             })
+    }
+
+    /// Solution without a neighbouring state: from the local march, then from marches improved
+    /// by quasi-simultaneous sweeps.
+    fn fresh(&self, alpha: f64, p: Params) -> Option<MultiNewtonSolution> {
+        self.run(alpha, p, MultiStart::March).or_else(|| {
+            SWEEPS
+                .iter()
+                .find_map(|&s| self.run(alpha, p, MultiStart::Sweeps(s)))
+        })
     }
 
     /// `solve_point` with the parameters at homotopy end (`homotopy_params` with `t = 1`);
@@ -581,6 +680,70 @@ impl Cascade<'_> {
 /// Solution and the stage of the cascade it comes from.
 type Staged = (CascadeStage, MultiNewtonSolution);
 
+/// Incidence distance [deg] of the neighbouring points from which `multi_branches` continues.
+const BRANCH_STEP: f64 = 4.0;
+
+/// Smallest difference in lift coefficient (total or of one element) of two solutions that
+/// count as different branches; converged solutions of one branch agree to about 1e-5.
+const BRANCH_CL: f64 = 0.005;
+
+/// Different solutions of the equations asked for at one operating point, found from several
+/// starting points: local march, improved marches, and continuation from the incidences
+/// `BRANCH_STEP` below and above. Ordered by total lift, largest first. Every start may use the
+/// effort limit of a point.
+pub(crate) fn multi_branches(
+    solver: &MultiPanelSolver,
+    alpha_deg: f64,
+    cond: &OperatingConditions,
+) -> Vec<MultiViscousResult> {
+    let p = homotopy_params(cond.reynolds, cond.n_crit, 1.0, 1.0);
+    let mut out: Vec<MultiViscousResult> = Vec::new();
+    let marches = std::iter::once(MultiStart::March).chain(SWEEPS.map(MultiStart::Sweeps));
+    let neighbours = [-BRANCH_STEP, BRANCH_STEP].map(Some);
+    let starts = marches
+        .map(|m| (m, None))
+        .chain(neighbours.map(|d| (MultiStart::March, d)));
+    for (start, neighbour) in starts {
+        let effort = Effort::new(cond, None);
+        let cascade = Cascade::new(solver, alpha_deg, cond, &effort);
+        let found = match neighbour {
+            None => cascade
+                .run(alpha_deg, p, start)
+                .map(|sol| (CascadeStage::Start, sol)),
+            Some(d) => cascade
+                .fresh(alpha_deg + d, p)
+                .and_then(|sol| cascade.continuation(p, &sol.state, alpha_deg))
+                .map(|sol| (CascadeStage::Neighbour, sol)),
+        };
+        let Some((stage, sol)) = found else {
+            continue;
+        };
+        let info = SolutionInfo {
+            stage: Some(stage),
+            attempt: Some(sol.attempt),
+            total_iterations: effort.used(),
+            ..SolutionInfo::new(
+                SolverMode::NewtonCoupled,
+                PointStatus::Converged,
+                sol.last_step,
+            )
+        };
+        let res = multi_result(solver, alpha_deg, cond, &sol, info);
+        let same = |o: &MultiViscousResult| {
+            (o.cl - res.cl).abs() < BRANCH_CL
+                && o.elements
+                    .iter()
+                    .zip(&res.elements)
+                    .all(|(a, b)| (a.cl - b.cl).abs() < BRANCH_CL)
+        };
+        if !out.iter().any(same) {
+            out.push(res);
+        }
+    }
+    out.sort_by(|a, b| b.cl.total_cmp(&a.cl));
+    out
+}
+
 /// Viscous operating point of a multi-element airfoil (see `Cascade`). Returns the result
 /// and the state for the next point. If nothing converged, the coefficients are NaN, and
 /// boundary layers and pressures are those of the last iterate of the first attempt. All
@@ -593,14 +756,7 @@ pub(crate) fn multi_point(
     prev: Option<&MultiNewtonState>,
     effort: &Effort,
 ) -> (MultiViscousResult, Option<MultiNewtonState>) {
-    let cascade = Cascade {
-        solver: CachedMultiSolver::new(solver),
-        alpha: alpha_deg,
-        cond,
-        xtr: [cond.xtr_upper, cond.xtr_lower],
-        effort,
-        first_failed: RefCell::new(None),
-    };
+    let cascade = Cascade::new(solver, alpha_deg, cond, effort);
     // `cond.mode` has no effect here, so it does not count as the mode asked for either
     let info = |status: PointStatus, last_step: f64| SolutionInfo {
         total_iterations: effort.used(),

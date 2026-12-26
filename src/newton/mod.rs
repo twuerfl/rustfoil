@@ -30,6 +30,7 @@ mod cache;
 mod cascade;
 mod iteration;
 mod multi;
+mod quasi;
 mod result;
 mod stagnation;
 mod start;
@@ -40,7 +41,7 @@ mod transition;
 use cache::CachedSolver;
 pub(crate) use cascade::{coupling_solver, point, solve_viscous, sweep_alpha};
 use iteration::solve;
-pub(crate) use multi::multi_point;
+pub(crate) use multi::{multi_branches, multi_point};
 
 use crate::airfoil::Airfoil;
 use crate::bl_equations::{self as ble, Node, Params, Regime, Span};

@@ -69,7 +69,8 @@ pub enum CascadeStage {
     /// Continuation in incidence from the neighbouring point of a sweep.
     Neighbour,
     /// Started at the point itself: from the displacement-body boundary layers (single
-    /// element) or from a local march (multi-element airfoils).
+    /// element) or from a local march, if need be improved by quasi-simultaneous sweeps
+    /// (multi-element airfoils).
     Start,
     /// Continuation in incidence from a solution at zero incidence.
     ZeroIncidence,
