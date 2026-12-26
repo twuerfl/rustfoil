@@ -373,6 +373,44 @@ Hinterkantenwerte (Massenerhaltung).
     Panels an keinem Winkel; GA(W)-1 auch nicht mit gerade verkleideter Aussparung und
     freiem Umschlag. Die Aussparung allein erklärt das Scheitern dort also nicht.
 
+  Nachtrag 11 (Klappen mit Fowler-Form, `examples/flap_benchmark.rs`):
+  - Benchmark und Ergebnisse in `docs/validation.md`. Vorher scheiterten die Fowler-Klappen
+    schon bei 10° fast immer, obwohl die reibungsfreie Saugspitze nur Cp ≈ −1,4 beträgt.
+  - Ursache am Fall NLF(1)-0215F, 25 %-Klappe, 10°, Re 2,5·10⁶: wieder die Startlösung, nicht
+    die Nase und nicht das Laminarprofil (mit NACA 0012-Klappe konvergiert es). Hinter der
+    Lippe der Aussparung steigt Cp reibungsfrei von etwa 0 auf 0,8. Der Startmarsch löst dort
+    ab, sein Massendefekt springt, und im dünnen Hinterkantenbereich kehrt die induzierte
+    Geschwindigkeit um (u_e = −0,64, H ≈ 7·10⁵). Der erste Newton-Schritt wird auf null
+    begrenzt.
+  - Abhilfe (`src/newton/quasi.rs`): quasi-simultane Märsche nach Veldman (AIAA J. 19, 1981).
+    Jede Station löst ihre Gleichungen mit u_e = U + D_ii m, U aus allen übrigen
+    Massendefekten; D_ii ist die Diagonale der eigenen Einflussmatrix. Das ist auch in
+    abgelöster Strömung lösbar. Im genannten Fall konvergiert Newton danach in 5 Iterationen.
+    Nur der Startwert ändert sich, nicht die Gleichungen. Die Märsche kommen erst an die Reihe,
+    wenn der bisherige Startmarsch scheitert; Einzelpunkte, die daraus konvergieren, bleiben
+    gleich. In Polaren kann ein Punkt jetzt einen anderen Nachbarn haben: von 233 vorher und
+    nachher konvergierten Punkten ändern 3 ihr CL um mehr als 0,001 (0,010–0,017), und 6
+    vorher vorhandene Lösungen fehlen jetzt (Aufwandsgrenze oder anderer Weg).
+  - Die Märsche selbst konvergieren meist nicht (Änderung 0,1–1 je Durchlauf), benutzt wird der
+    beste Durchlauf. Zwei Einstellungen (Relaxation 0,4 mit 30 und 1,0 mit 20 Durchläufen)
+    werden nacheinander versucht. Beide sind am schnellen Teil des Benchmarks ausgewählt
+    (48 Punkte: 17 ohne, 32 mit einer, 35 mit beiden); geprüft wurden auch 0,7 mit größter
+    Änderung 3 (27) und 1,5 (28).
+  - Geprüft und verworfen, jeweils zusätzlich zu den Märschen:
+    (a) Fortsetzung in der Reynoldszahl auch über 10⁶ (Anlauf bei 4·Re): 264 + 8 statt
+    260 + 28 von 576 Punkten (konvergiert + veränderte Schließung), 16 % mehr Iterationen. Sie
+    verbraucht den Aufwand, der sonst für die letzte Stufe bleibt.
+    (b) Fortsetzung im Spalt (Klappe um 0,1 Tiefen abgerückt, schrittweise zurück):
+    263 + 23 von 576; 2 Punkte gewonnen, 4 verloren.
+    (c) Spalt und halber Klappenwinkel zugleich, Spalt 0,03: nur am schnellen Teil geprüft,
+    kein Gewinn. Fortsetzung allein im Klappenwinkel wurde nicht geprüft.
+    (d) N_crit von 1 oder 3 aus: von 19 Punkten hatte schon der Anlauf bei 18 keine Lösung.
+    (e) Erster Marsch ohne die Massendefekte des Startmarschs (stromab konstant
+    fortgesetzt): 21 bis 23 statt 27 bis 32 von 48.
+  - Offen: das Scheitern sitzt jetzt meist an der Lippe der Aussparung (kurze Blase, Rundung
+    kürzer als ein Panel) oder am Staupunkt der Klappennase; der Newton-Schritt wird dort auf
+    wenige Prozent begrenzt.
+
   Im Bereich anliegender Strömung ist Newton genauer, bei hohen Anstellwinkeln schlechter
   (zu frühe Ablösung, nicht konvergierte Punkte), deshalb bleibt der bisherige Löser
   Standard. Offen: hohe Anstellwinkel; nicht konvergierte Punkte bei negativen Winkeln

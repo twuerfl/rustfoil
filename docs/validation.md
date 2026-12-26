@@ -184,6 +184,30 @@ Bei α = −4° liegt CL viskos um 0,025 über dem reibungsfreien Wert (`cargo r
 - **Kein Diskretisierungsfehler**: 0,0247 / 0,0248 / 0,0248 / 0,0251 mit 160 / 240 / 320 / 480 Panels. **Kein Einfluss der Nachlauflänge**: 0,0247…0,0249 mit 0,5 / 1 / 2 / 4 Tiefen. Bei 5° Klappe (α = 0°) 0,0136…0,0140 über die Panelzahl und 0,0131…0,0139 mit 0,5 bis 1,5 Tiefen Nachlauf. Mit 2 Tiefen gibt es dort nur eine Lösung mit veränderter Schließung (0,0088, nicht vergleichbar) oder keine, mit 3 und 4 Tiefen keine; die Unabhängigkeit ist für 5° also nur bis 1,5 Tiefen gezeigt.
 - **Mechanismus nur zum Teil belegt.** Der Auftrieb eines Einzelprofils steigt durch Reibung, wenn seine Grenzschicht an der Hinterkante unten dicker ist als oben. Beim Einzelprofil NACA 2412 geschieht dasselbe (α = −2°: reibungsfrei 0,019, viskos +0,010; δ* unten um 0,002 dicker). Das Vorzeichen der Änderung an der Klappe folgt in 16 von 18 Rechnungen dem Unterschied der Verdrängungsdicken; die zwei Ausnahmen liegen nahe null. Der Überschuss bei 10° Klappe und α = −4° sitzt aber **am Hauptflügel** (+0,0243 von +0,0248), dessen Verdrängungsdicken oben und unten dort gleich sind (Unterschied −0,0001); auch bei −6° und −2° steigt sein Auftrieb, obwohl oben die dickere Schicht liegt. Dort erklärt die eigene Hinterkante die Änderung nicht; eine Wirkung der Klappe und der Verdrängung im Spalt liegt nahe, ist aber nicht untersucht. „Viskos über reibungsfrei“ ist bei kleinem Auftrieb also kein Kennzeichen eines Fehlers.
 
+### Konvergenz von Klappenprofilen
+
+`cargo run --release --example flap_benchmark [full | changes | quick]`: NACA 2412 und NLF(1)-0215F mit NACA 0012-Klappe, drei konstruierte Fowler-Klappen und eine davon mit offener Aussparung (`tests/data/multi/flaps/`). α = −4, 0, 4, 8° als Polare, höchstens 3000 Iterationen je Punkt. Angegeben sind konvergierte Punkte + Punkte mit veränderter Schließung.
+
+`full` (5, 10, 20, 30, 40°; Re = 1 / 2,5 / 4,5 / 9·10⁶; 240 und 320 Panels; je Profil 160 Punkte):
+
+| Profil | vorher | jetzt | jetzt je Winkel 5 / 10 / 20 / 30 / 40° (von 32) |
+| :--- | :---: | :---: | :---: |
+| NACA 2412 + 0012-Klappe | 93 + 1 | 101 + 0 | 32 / 32 / 25 / 12 / 0 |
+| NLF + 0012-Klappe | 91 + 12 | 110 + 9 | 31 / 32 / 31 / 21 / 4 |
+| NLF, Fowler 25 % | 38 + 11 | 85 + 14 | 24 / 24 / 20 / 26 / 5 |
+| NLF, Fowler 30 % | 5 + 3 | 20 + 2 | 8 / 8 / 6 / 0 / 0 |
+| NACA 4415, Fowler 30 % | 6 + 0 | 48 + 2 | 14 / 22 / 13 / 1 / 0 |
+| NLF, Fowler 25 %, offene Aussparung | 0 | 1 + 0 | 0 / 1 / 0 / 0 / 0 |
+| **alle (960)** | **27,1 %** | **40,8 %** | |
+
+`changes` (10, 20, 30°; Re = 2,5 und 4,5·10⁶; 240 Panels; Entwurfskontur und drei glatte Konturänderungen von höchstens 0,0001 Tiefen): 145 + 25 → 260 + 28 von 576 Punkten (29,5 → 50,0 %). Von 144 Betriebspunkten konvergieren alle vier Konturen bei 55 (vorher 28), keine bei 71 (98), nur ein Teil bei 18 (18). **Die Empfindlichkeit gegen kleine Konturänderungen besteht also weiter.** Wo alle konvergieren, streut CL im Median um 0,002, in 7 von 55 Fällen um mehr als 0,02 (verschiedene Lösungsäste oder Umschlagorte).
+
+Offene Aussparung mit `with_closed_cove(0.5)` geschlossen: 58 + 13 von 96 Punkten statt 0 (`changes`). GA(W)-1 mit Fowler-Klappe (10, 20, 30°) und 30P30N konvergieren auch damit nicht (α = 0, 4, 8°, 240 Panels, Anlegepunkt 0,3 / 0,5 / 0,7).
+
+240 gegen 320 Panels (155 Punkte, die mit beiden konvergieren): Unterschied in CL im Median 0,0015, bei 24 Punkten über 0,02, bei 14 über 0,05, größter Wert 0,61 (NACA 2412 + 0012-Klappe, 30°, α = −4°: verschiedene Lösungsäste). 18 der 24 Fälle liegen bei 30° Klappe. Konvergenz allein heißt also nicht, dass der Wert netzunabhängig ist.
+
+Punkte ohne Lösung scheitern in allen Stufen der Kaskade; 169 von 960 erreichen dabei die Grenze von 3000 Iterationen (vorher 15). Der Preis: im Mittel 1262 statt 490 Iterationen je Punkt.
+
 ### Gegen Windkanalmessungen
 
 `cargo run --release --example multi_measured`; Daten in `tests/data/multi/measured/` (digitalisiert, CL ±0,03…0,05, Cp ±0,05), Bezug eingefahrene Tiefe. Je Punkt höchstens 3000 Iterationen; was mehr braucht, zählt als nicht konvergiert.

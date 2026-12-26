@@ -31,5 +31,6 @@ Sie rechnen die Tabellen unter [Höchstauftrieb](validation.md#höchstauftrieb-b
 | `cargo run --release --example nlf_inverted [Re …]` | NLF(1)-0215F von +8 bis −14°, aufrecht und gespiegelt, 160/240/320 Panels (etwa 6 min) |
 | `cargo run --release --example multi_measured [0–2 \| all] [Panels] [free]` | NLR 7301, GA(W)-1 und 30P30N gegen die Messdaten |
 | `cargo run --release --features study --example wake_study` | Auftrieb über dem reibungsfreien Wert: Panelzahl, Nachlauflänge |
+| `cargo run --release --example flap_benchmark [full \| changes \| quick] [Profil \| all] [Datei.csv]` | Konvergenz von Klappenprofilen (`quick` wenige Minuten, `changes` und `full` Stunden) |
 
 Das Cargo-Feature `study` macht einige Konstanten zur Laufzeit veränderbar (`src/study.rs`). Es ist nur für diese Messungen gedacht; ohne das Feature sind die Konstanten fest und die Ergebnisse bitgleich zu vorher.
