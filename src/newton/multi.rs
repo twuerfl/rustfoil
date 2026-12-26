@@ -601,10 +601,10 @@ pub(crate) fn multi_point(
         effort,
         first_failed: RefCell::new(None),
     };
+    // `cond.mode` has no effect here, so it does not count as the mode asked for either
     let info = |status: PointStatus, last_step: f64| SolutionInfo {
-        mode_used: SolverMode::NewtonCoupled,
         total_iterations: effort.used(),
-        ..SolutionInfo::new(cond.mode, status, last_step)
+        ..SolutionInfo::new(SolverMode::NewtonCoupled, status, last_step)
     };
     if let Some((stage, sol)) = cascade.solve(prev) {
         let status = if stage == CascadeStage::WeakTransitionShear {

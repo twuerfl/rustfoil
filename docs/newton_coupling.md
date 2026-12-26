@@ -351,6 +351,13 @@ Hinterkantenwerte (Massenerhaltung).
     den Newton-Iterationen selbst; weniger Versuche helfen mehr als billigere Matrizen.
   - Mehrelement: Für einen gescheiterten Punkt wurde der erste Versuch am Ende noch einmal
     gerechnet, um seine Grenzschichten auszugeben; jetzt wird seine Iterierte behalten.
+  - Berichtigung mit den neuen Statusangaben: NACA 0012 bei Re 6·10⁶ (Ladson, Umschlag bei
+    5 %, M 0,15) fällt oberhalb 13° nicht mehr auf `hybrid` zurück, wie bisher angegeben. Von
+    51 Punkten (−5…20°, 0,5°-Schritte) sind 50 Newton-Lösungen, 14° hat die veränderte
+    Schließung. CL,max 1,80 bei 18°, gemessen 1,61 bei 17°: die Abweichung liegt also nicht am
+    Rückfall.
+  - Abbruch während der Rechnung (Merker nach 50, 300 und 700 ms gesetzt; Klappe 40°,
+    Spaltklappe 25°, Polare): Rückkehr nach höchstens 27 ms, bei Last auf dem Rechner.
 
   Im Bereich anliegender Strömung ist Newton genauer, bei hohen Anstellwinkeln schlechter
   (zu frühe Ablösung, nicht konvergierte Punkte), deshalb bleibt der bisherige Löser

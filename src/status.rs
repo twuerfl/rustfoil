@@ -118,7 +118,7 @@ impl fmt::Display for NewtonAttempt {
 /// How a viscous operating point was obtained.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct SolutionInfo {
-    /// Mode asked for.
+    /// Mode asked for (multi-element airfoils: always `NewtonCoupled`, the only one).
     pub mode_requested: SolverMode,
     /// Mode that produced the values (`HybridCoupled` after a fallback).
     pub mode_used: SolverMode,
@@ -160,7 +160,8 @@ impl SolutionInfo {
     }
 
     /// Whether another mode than the one asked for, or modified equations, produced the
-    /// values.
+    /// values. It does not say whether the point converged (a point without a solution is
+    /// no fallback): that is `status`, or the `converged` flag of the results.
     pub fn is_fallback(&self) -> bool {
         self.mode_used != self.mode_requested || self.status == PointStatus::ModifiedClosure
     }

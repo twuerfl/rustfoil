@@ -84,6 +84,13 @@ impl From<&AeroPointResult> for PolarRow {
 }
 
 impl PolarRow {
+    /// Hinge moment for the text formats: 0 without a flap, NaN for a point without a
+    /// solution.
+    fn ch_or_default(&self) -> f64 {
+        self.ch
+            .unwrap_or(if self.cl.is_nan() { f64::NAN } else { 0.0 })
+    }
+
     /// Row of a point that ended with an error: all values NaN, status `Failed`.
     fn failed(alpha_deg: f64, cond: &OperatingConditions) -> Self {
         let info = SolutionInfo::new(cond.mode, PointStatus::Failed, f64::NAN);
@@ -341,7 +348,7 @@ impl Polar {
                     r.top_xsep,
                     r.bot_xsep,
                     r.l_over_d,
-                    r.ch.unwrap_or(0.0),
+                    r.ch_or_default(),
                     mode_name(r.info.mode_used),
                     r.info.status
                 ));
@@ -389,7 +396,7 @@ impl Polar {
                 r.top_xsep,
                 r.bot_xsep,
                 r.l_over_d,
-                r.ch.unwrap_or(0.0),
+                r.ch_or_default(),
                 r.re_eff,
                 r.converged,
                 r.iterations,

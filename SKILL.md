@@ -62,7 +62,7 @@ Run commands from `/home/twuerfl/km-stand`:
 - `PanelSolver`:
   - `PanelSolver::new(airfoil)` — builds and factorizes the linear-vortex streamfunction influence matrix (with TE gap panel) via `faer::linalg::solvers::PartialPivLu`.
   - `solver.solve_alpha(alpha_deg, mach)` — pure inviscid solution with Karman-Tsien correction.
-  - `solver.solve_viscous(alpha_deg, &cond)` — Eppler-style boundary layer + displacement-body viscous-inviscid coupling returning `AeroPointResult` (`cl`, `cd`, `cdf`, `cdp`, `cm`, `ch`, `xtr_top`, `xtr_bot`, `xsep_top`, `xsep_bot`, `upper_bl`, `lower_bl`, `cp`, `info`, `mach_check`). `info` (`SolutionInfo`) names the mode and cascade stage that produced the values and the status; check `info.is_fallback()` before trusting a point. `cond.forbid_fallback`, `cond.max_newton_iterations` and `cond.max_total_iterations` restrict the cascade; `solve_viscous_cancellable` takes an `&AtomicBool`.
+  - `solver.solve_viscous(alpha_deg, &cond)` — Eppler-style boundary layer + displacement-body viscous-inviscid coupling returning `AeroPointResult` (`cl`, `cd`, `cdf`, `cdp`, `cm`, `ch`, `xtr_top`, `xtr_bot`, `xsep_top`, `xsep_bot`, `upper_bl`, `lower_bl`, `cp`, `info`, `mach_check`). `info` (`SolutionInfo`) names the mode and cascade stage that produced the values and the status; check `converged` and `info.is_fallback()` before trusting a point. `cond.forbid_fallback`, `cond.max_newton_iterations` and `cond.max_total_iterations` restrict the cascade; `solve_viscous_cancellable` takes an `&AtomicBool`.
   - `solver.solve_viscous_cl(target_cl, &cond)` — target-$C_L$ viscous solver; `target_reached` tells whether the target was met.
 - `Polar`:
   - `Polar::sweep_alpha(&airfoil, &cond, start, end, step)` — parallelized via `rayon`.

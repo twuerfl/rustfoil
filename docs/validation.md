@@ -64,7 +64,7 @@ RMS über den Bereich anliegender Strömung, ΔCL bei gleichem α, ΔCD/CD bei g
 
 ![rustfoil gegen Windkanalmessungen: E387 (NASA TM-4062) und NACA 0012 (NASA TM-4074)](example.png)
 
-*E387 (NASA LTPT, Re = 1–4,6·10⁵) und NACA 0012 mit Stolperband (Re = 6·10⁶): Messung (Kreise), rustfoil (Linien), XFOIL 6.99 (gepunktet), `uv run tools/plot_example.py`. NACA 0012 oberhalb α ≈ 13°: Newton-Rückfall auf die Verdrängungskörper-Lösung (siehe [Grenzen](limitations.md)).*
+*E387 (NASA LTPT, Re = 1–4,6·10⁵) und NACA 0012 mit Stolperband (Re = 6·10⁶): Messung (Kreise), rustfoil (Linien), XFOIL 6.99 (gepunktet), `uv run tools/plot_example.py`. NACA 0012 bei α = 14°: Punkt mit veränderter Schließung (siehe [Grenzen](limitations.md)).*
 
 Beide Codes weichen ähnlich stark und meist in dieselbe Richtung ab: bei UIUC liegt CL rechnerisch etwa 0,05 zu hoch (≈ 0,4° Winkelversatz), die Klappen der UIUC-Modelle (Bandscharnier, Spaltabdeckung) wirken in der Messung deutlich schwächer als die ideal glatte Wölbklappe der Rechnung, und der Rauigkeitswiderstand der Stolperbänder ist nicht modelliert.
 

@@ -41,7 +41,7 @@ Stand: 26.12.2026 (Status und Aufwand je Punkt, Mach-Grenzen).
 ### Einzelprofil (bekannt, akzeptiert)
 
 8. NACA 0009 mit 15°-Klappe bei α = −4°: Cd etwa 10 % über XFOIL (Ablöseblase am Klappenknick).
-9. Stall: CL bei 10…16° 0,03–0,06 unter XFOIL; NACA 0012 bei Re = 6·10⁶ oberhalb α ≈ 13° Rückfall auf `hybrid`; kein Auftriebseinbruch nach CL,max.
+9. Stall: CL bei 10…16° 0,03–0,06 unter XFOIL; NACA 0012 bei Re = 6·10⁶ (Umschlag bei 5 %) konvergiert bis 20° mit Newton (14° nur mit veränderter Schließung), aber CL,max 1,80 bei 18° statt gemessen 1,61 bei 17°, und der Auftrieb fällt danach viel langsamer als gemessen.
 10. Rechenzeit: ein Punkt, der die ganze Kaskade durchläuft, braucht 500–4500 Iterationen; die Einflussmatrizen je Winkel zu behalten spart nur 0–5 % ([Newton-Kopplung](docs/newton_coupling.md), Nachtrag 9). Eine Suche nach dem Höchstauftrieb fehlt noch. Polaren nur zwei Threads (je Richtung sequentiell); weitere Parallelisierung und `--tu` wurden bewusst nicht umgesetzt.
 
 ## Hinweise zur Weiterarbeit

@@ -20,8 +20,8 @@
 //!
 //! Modules: `start` (starting solutions), `stagnation` (stagnation point and the nodes next
 //! to it), `transition` (regimes), `assembly` (residuals and Jacobian), `iteration` (Newton
-//! loop with step control), `cache` (interaction matrices per incidence), `cascade` (fallbacks, homotopy, continuation, sweeps), `result`
-//! (coefficients).
+//! loop with step control), `cache` (interaction matrices per incidence), `cascade`
+//! (fallbacks, homotopy, continuation, sweeps), `result` (coefficients).
 
 #![allow(clippy::needless_range_loop)] // index form is clearer for the coupled system
 

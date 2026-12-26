@@ -7,7 +7,7 @@
 
 use crate::airfoil::{Airfoil, Point2D};
 use crate::boundary_layer::{OperatingConditions, SurfaceBoundaryLayer};
-use crate::compressibility::{KarmanTsien, MachCheck, check_mach};
+use crate::compressibility::{KarmanTsien, MachCheck};
 use crate::error::{FoilError, Result};
 use crate::interaction::{
     Interaction, WAKE_LENGTH, Wake, const_source_velocity, linear_source_psi,
@@ -722,7 +722,7 @@ impl MultiPanelSolver {
         cond: &OperatingConditions,
         cancel: Option<&AtomicBool>,
     ) -> Result<MultiViscousResult> {
-        check_mach(cond.mach)?;
+        cond.check_viscous()?;
         let effort = Effort::new(cond, cancel);
         Ok(crate::newton::multi_point(self, alpha_deg, cond, None, &effort).0)
     }
@@ -756,7 +756,7 @@ impl MultiPanelSolver {
         cond: &OperatingConditions,
         cancel: Option<&AtomicBool>,
     ) -> Result<Vec<MultiViscousResult>> {
-        check_mach(cond.mach)?;
+        cond.check_viscous()?;
         let point = |alpha: f64, prev: Option<&_>| {
             crate::newton::multi_point(self, alpha, cond, prev, &Effort::new(cond, cancel))
         };

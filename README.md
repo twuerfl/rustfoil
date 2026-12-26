@@ -17,7 +17,7 @@ Validiert gegen XFOIL und gegen Windkanalmessungen (NASA, UIUC) — siehe [Verif
 
 ![rustfoil gegen Windkanalmessungen: E387 (NASA TM-4062) und NACA 0012 (NASA TM-4074)](docs/example.png)
 
-*Eppler 387 im NASA Langley Low-Turbulence Pressure Tunnel bei Re = 1–4,6·10⁵ (McGhee et al., NASA TM-4062) und NACA 0012 mit Stolperband bei Re = 6·10⁶ (Ladson, NASA TM-4074): Messung (Kreise), rustfoil (Linien) und XFOIL 6.99 (gepunktet) auf derselben Geometrie. Oberhalb α ≈ 13° (NACA 0012) konvergiert die Newton-Kopplung nicht und fällt auf die Verdrängungskörper-Lösung zurück; den Auftriebseinbruch nach CL,max bilden beide Codes nicht ab.*
+*Eppler 387 im NASA Langley Low-Turbulence Pressure Tunnel bei Re = 1–4,6·10⁵ (McGhee et al., NASA TM-4062) und NACA 0012 mit Stolperband bei Re = 6·10⁶ (Ladson, NASA TM-4074): Messung (Kreise), rustfoil (Linien) und XFOIL 6.99 (gepunktet) auf derselben Geometrie. Der Knick bei α = 14° (NACA 0012) ist ein Punkt mit veränderter Schließung (`modified-closure`); den gemessenen Auftriebseinbruch nach CL,max bilden beide Codes nicht ab.*
 
 ![Mehrelement-Profile gegen die exakte Lösung von Williams](docs/multi_element.png)
 

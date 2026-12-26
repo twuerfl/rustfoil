@@ -8,7 +8,7 @@ use rustfoil::{
     Airfoil, CascadeStage, FlapSpec, FoilError, MachStatus, MultiAirfoil, MultiPanelSolver,
     OperatingConditions, PanelSolver, PointStatus, Polar, SolverMode, builtin_airfoil,
 };
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 /// NACA 0009 with a 0.20c flap at `deflection_deg`.
 fn flapped(deflection_deg: f64) -> PanelSolver {
@@ -294,4 +294,75 @@ fn mach_number_range_and_critical_pressure() {
         MachStatus::Supercritical | MachStatus::Clamped
     ));
     assert!(high.mach_local_max > 1.0 && high.cp_min < high.cp_critical.unwrap());
+}
+
+/// The flag also acts while a sweep is running, not only before its first iteration.
+#[test]
+fn sweep_is_cancelled_while_it_runs() {
+    let flap = FlapSpec {
+        hinge_x: 0.8,
+        hinge_y_frac: 0.5,
+        deflection_deg: 40.0,
+        seal_arc_ext: 0.03,
+    };
+    let foil = builtin_airfoil("0009", 160).unwrap();
+    let foil = foil.with_flap(flap, 160).unwrap();
+    let cancel = AtomicBool::new(false);
+    let polar = std::thread::scope(|scope| {
+        let run = scope.spawn(|| {
+            // Every angle takes the whole cascade, some hundred iterations
+            Polar::sweep_alpha_cancellable(&foil, &conditions(2.76e6), -10.0, 10.0, 1.0, &cancel)
+        });
+        std::thread::sleep(std::time::Duration::from_millis(50));
+        cancel.store(true, Ordering::Relaxed);
+        run.join().unwrap().unwrap()
+    });
+    assert_eq!(polar.rows.len(), 21);
+    let last = polar.rows.last().unwrap();
+    assert_eq!(last.info.status, PointStatus::Cancelled);
+}
+
+#[test]
+fn invalid_reynolds_numbers_are_refused() {
+    let solver = PanelSolver::new(builtin_airfoil("0012", 120).unwrap()).unwrap();
+    let multi = tandem();
+    for reynolds in [f64::NAN, -1e6, 0.0, 100.0] {
+        for mode in [SolverMode::NewtonCoupled, SolverMode::HybridCoupled] {
+            let c = OperatingConditions {
+                mode,
+                ..conditions(reynolds)
+            };
+            assert!(solver.solve_viscous(0.0, &c).is_err(), "{reynolds}");
+            assert!(multi.solve_viscous(0.0, &c).is_err(), "{reynolds}");
+            assert!(multi.sweep_viscous(&[0.0], &c).is_err(), "{reynolds}");
+        }
+    }
+}
+
+/// The mode of the conditions has no effect on multi-element airfoils; another one there is
+/// no fallback.
+#[test]
+fn multi_element_result_is_no_fallback() {
+    let cond = OperatingConditions {
+        mode: SolverMode::HybridCoupled,
+        ..conditions(1e6)
+    };
+    let r = tandem().solve_viscous(2.0, &cond).unwrap();
+    assert_eq!(r.info.status, PointStatus::Converged);
+    assert_eq!(r.info.mode_used, SolverMode::NewtonCoupled);
+    assert!(!r.info.is_fallback());
+}
+
+/// The hinge moment of a flapped point without a solution is not a number, not zero.
+#[test]
+fn text_formats_show_missing_hinge_moments() {
+    let foil = flapped(5.0).airfoil;
+    let cond = OperatingConditions {
+        max_total_iterations: Some(0),
+        ..conditions(1e6)
+    };
+    let polar = Polar::sweep_alpha(&foil, &cond, 0.0, 0.0, 1.0).unwrap();
+    let csv = polar.to_csv();
+    let row: Vec<&str> = csv.lines().nth(1).unwrap().split(',').collect();
+    assert_eq!((row[1], row[11]), ("NaN", "NaN"));
 }

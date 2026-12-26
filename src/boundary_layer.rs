@@ -180,7 +180,16 @@ impl Default for OperatingConditions {
 impl OperatingConditions {
     /// Error if the conditions lie outside the range of the method.
     pub(crate) fn check(&self) -> Result<()> {
-        if self.reynolds <= 100.0 && self.mode != SolverMode::Inviscid {
+        if self.mode == SolverMode::Inviscid {
+            return check_mach(self.mach);
+        }
+        self.check_viscous()
+    }
+
+    /// `check` for a viscous solution whatever `mode` says (multi-element airfoils).
+    pub(crate) fn check_viscous(&self) -> Result<()> {
+        // NaN is refused as well
+        if self.reynolds.is_nan() || self.reynolds <= 100.0 {
             return Err(FoilError::InvalidCondition(format!(
                 "Reynolds number must be > 100 (got {})",
                 self.reynolds

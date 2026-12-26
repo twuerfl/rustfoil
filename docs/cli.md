@@ -82,7 +82,7 @@ Versuche: `free` (Umschlag frei), `held-transition` (Umschlag anfangs festgehalt
 
 Zur Größenordnung: konvergierende Punkte in anliegender Strömung brauchen meist 10–100 Iterationen insgesamt, Punkte, die die Kaskade durchlaufen, 500–4500.
 
-`point` und `multi` (bei `--mach` > 0) nennen außerdem den kleinsten Druckbeiwert, den kritischen Druckbeiwert und die größte lokale Machzahl mit der Einstufung `subcritical`, `supercritical` oder `clamped` (eine Begrenzung der Karman-Tsien-Korrektur greift). Machzahlen außerhalb 0…0,85 werden mit einer Fehlermeldung abgelehnt.
+`point` und `multi` (bei `--mach` > 0) nennen außerdem den kleinsten Druckbeiwert, den kritischen Druckbeiwert und die größte lokale Machzahl mit der Einstufung `subcritical`, `supercritical` oder `clamped` (eine Begrenzung der Karman-Tsien-Korrektur greift). Machzahlen außerhalb 0…0,85 und Reynoldszahlen bis 100 werden mit einer Fehlermeldung abgelehnt.
 
 ## Diagnose-Umgebungsvariablen (Newton-Modus)
 

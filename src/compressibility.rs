@@ -62,7 +62,8 @@ pub struct MachCheck {
     /// incompressible flow.
     pub cp_critical: Option<f64>,
     /// Largest local Mach number at the surface nodes, from `cp_min` for isentropic flow
-    /// (0 in incompressible flow, infinite if `cp_min` lies below vacuum).
+    /// (0 in incompressible flow, infinite if `cp_min` lies below vacuum; JSON knows no
+    /// infinity, it is read back as NaN).
     #[serde(deserialize_with = "nan_if_null")]
     pub mach_local_max: f64,
     pub status: MachStatus,
