@@ -165,3 +165,28 @@ fn inverted_laminar_section() {
         assert!(last.cl < -0.7, "minimum {}", last.cl);
     }
 }
+
+/// A loss of lift only at a point with the modified closure is no minimum: with 320 panels
+/// at Re 4.5e6 the point at -14 deg has lost lift, while the actual equations go on to
+/// -0.907 at -15 deg. The search has to go on past that point.
+#[test]
+fn modified_closure_does_not_fake_an_extremum() {
+    let foil = Airfoil::from_dat_file("tests/data/airfoils/nlf1-0215f.dat")
+        .unwrap()
+        .repanel(320)
+        .unwrap();
+    let search = MaxLiftSearch {
+        alpha_start: -12.0,
+        alpha_limit: -15.0,
+        fine_step: 1.0,
+        ..MaxLiftSearch::minimum()
+    };
+    let s = PanelSolver::new(foil).unwrap();
+    let m = find_max_lift(&s, &cond(4.5e6), &search).unwrap();
+    let best = m.best.unwrap();
+    println!("{} at {}, {}", best.cl, best.alpha_deg, best.info);
+    assert_eq!(m.status, MaxLiftStatus::RangeEnd);
+    assert_eq!(best.alpha_deg, -15.0);
+    assert!(!best.info.is_fallback());
+    assert!((best.cl + 0.907).abs() < 0.03, "{}", best.cl);
+}

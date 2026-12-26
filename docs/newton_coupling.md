@@ -366,7 +366,9 @@ Hinterkantenwerte (Massenerhaltung).
     bitgleich (geprüft an vier Polaren und zwei Mehrelement-Punkten).
   - Suche nach dem Höchstauftrieb, verworfen: Schritte von 2° und 4° (Schritte scheitern und
     werden halbiert, meist mehr Iterationen als mit 1°); Punkte mit veränderter Schließung
-    ausschließen (NACA 0009 endet dann bei 10,25°, NLF(1)-0215F bei −3…−10°).
+    ausschließen (NACA 0009 endet dann bei 10,25°, NLF(1)-0215F bei −3…−10°); einen
+    Auftriebsverlust an einem Punkt mit veränderter Schließung als Ende der Suche nehmen
+    (NLF(1)-0215F, Re = 4,5·10⁶, 320 Panels: scheinbares Minimum −0,83 statt −0,91).
   - Gescheitert: GA(W)-1 mit Fowler-Klappe und 30P30N konvergieren mit 160, 240 und 320
     Panels an keinem Winkel; GA(W)-1 auch nicht mit gerade verkleideter Aussparung und
     freiem Umschlag. Die Aussparung allein erklärt das Scheitern dort also nicht.

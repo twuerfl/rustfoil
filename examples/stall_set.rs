@@ -109,12 +109,13 @@ fn main() {
                 .map(|r| r.info.total_iterations)
                 .sum();
             let summary = format!(
-                "{naca} {n:4} {xtr:5.2} {:7.3} {:6.2} {:9} {:>7} {:?}, {} against {} iterations for 0-20 deg | {source}",
+                "{naca} {n:4} {xtr:5.2} {:7.3} {:6.2} {:9} {:>7} {:?}, {}, {} against {} iterations for 0-20 deg | {source}",
                 best.cl,
                 best.alpha_deg,
                 measured.map_or("-".into(), |m| format!("{m:.2}")),
                 measured.map_or("-".into(), |m| format!("{:+.1} %", 100.0 * (best.cl / m - 1.0))),
                 max.status,
+                best.info,
                 max.total_iterations,
                 sweep_iterations,
             );

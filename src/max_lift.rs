@@ -8,7 +8,7 @@ use crate::error::{FoilError, Result};
 use crate::newton::{NewtonState, coupling_solver, point};
 use crate::panel::PanelSolver;
 use crate::polar::PolarRow;
-use crate::status::Effort;
+use crate::status::{Effort, PointStatus};
 use serde::{Deserialize, Serialize};
 use std::sync::atomic::AtomicBool;
 
@@ -69,11 +69,12 @@ impl MaxLiftSearch {
 /// What ended a search for the maximum lift.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum MaxLiftStatus {
-    /// The lift falls on both sides of the best point.
+    /// The lift falls on both sides of the best point. A fall behind it that is seen only at
+    /// points with the modified closure does not count, unless the best point is such a point itself.
     Found,
     /// The lift was still rising at the last incidence with an accepted solution; behind it
-    /// the solver found none. The best point is a lower bound of what the method would give,
-    /// not a maximum.
+    /// the solver found none (or only some with the modified closure). The best point is a
+    /// lower bound of what the method would give, not a maximum.
     NoSolutionBeyond,
     /// The lift was still rising at the end of the range.
     RangeEnd,
@@ -185,18 +186,28 @@ fn find(
             continue;
         };
         failed = 0;
-        last = p.state.clone();
         let gain = best
             .as_ref()
             .map_or(f64::INFINITY, |b| sign * (p.result.cl - b.result.cl));
         if gain > 0.0 {
+            last = p.state.clone();
             best = Some(p);
             lower = 0;
-        } else {
-            lower += 1;
-            if gain < -CL_DROP || lower > 1 {
-                break;
-            }
+            continue;
+        }
+        // The modified closure can lose lift where the actual equations do not (by 0.06 for
+        // NLF(1)-0215F at Re 4.5e6, -14 deg, 320 panels): such a fall needs confirmation,
+        // and the next point starts from the state before it
+        let jump = modified(p.result.info.status)
+            && !best
+                .as_ref()
+                .is_some_and(|b| modified(b.result.info.status));
+        lower += 1;
+        if (gain < -CL_DROP && !jump) || lower > 1 {
+            break;
+        }
+        if !jump {
+            last = p.state;
         }
     }
 
@@ -227,7 +238,7 @@ fn find(
         MaxLiftStatus::Cancelled
     } else {
         best.as_ref().map_or(MaxLiftStatus::NoSolutionBeyond, |b| {
-            end_status(&rows, b.result.alpha_deg, sign, search)
+            end_status(&rows, &b.result, sign, search)
         })
     };
     Ok(MaxLift {
@@ -245,11 +256,22 @@ fn accepted(r: &PolarRow, search: &MaxLiftSearch) -> bool {
         && (search.accept_displacement_body || r.info.mode_used == r.info.mode_requested)
 }
 
-/// Status of the best point at `alpha` from the accepted points on both sides of it.
-fn end_status(rows: &[PolarRow], alpha: f64, sign: f64, search: &MaxLiftSearch) -> MaxLiftStatus {
+fn modified(status: PointStatus) -> bool {
+    status == PointStatus::ModifiedClosure
+}
+
+/// Status of the point `best` from the accepted points on both sides of it.
+fn end_status(
+    rows: &[PolarRow],
+    best: &AeroPointResult,
+    sign: f64,
+    search: &MaxLiftSearch,
+) -> MaxLiftStatus {
+    let alpha = best.alpha_deg;
     let beyond = |s: f64| {
         rows.iter()
             .filter(|r| accepted(r, search))
+            .filter(|r| s < 0.0 || modified(best.info.status) || !modified(r.info.status))
             .any(|r| s * sign * (r.alpha - alpha) > 1e-9)
     };
     if !beyond(1.0) {

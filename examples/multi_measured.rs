@@ -91,8 +91,14 @@ fn report(c: &Config, panels: usize, free: bool) -> String {
                     .collect();
                 let (n, mv, dv, rv) = statistics(&dv);
                 let (_, mi, di, ri) = statistics(&di);
+                // Without a solution the pressures are those of the last iterate
+                let viscous = if v.converged {
+                    format!("{mv:6.3} {dv:6.3} {rv:6.3}")
+                } else {
+                    format!("{:>20}", "-")
+                };
                 s += &format!(
-                    "   {name} {side}: {n:3} taps {mv:6.3} {dv:6.3} {rv:6.3} | {mi:6.3} {di:6.3} {ri:6.3}\n"
+                    "   {name} {side}: {n:3} taps {viscous} | {mi:6.3} {di:6.3} {ri:6.3}\n"
                 );
             }
         }

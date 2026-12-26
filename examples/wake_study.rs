@@ -34,20 +34,24 @@ fn cond() -> OperatingConditions {
     }
 }
 
-/// Viscous minus inviscid lift per angle.
+/// Viscous minus inviscid lift per angle (`*`: solution with the modified closure).
 fn excess(flap_deg: f64, panels: usize, alphas: &[f64]) -> String {
     let s = solver(flap_deg, panels);
     s.sweep_viscous(alphas, &cond())
         .unwrap()
         .iter()
-        .map(|r| format!(" {:8.4}", r.cl - s.solve_alpha(r.alpha_deg, 0.0).cl))
+        .map(|r| {
+            let mark = if r.info.is_fallback() { '*' } else { ' ' };
+            let diff = r.cl - s.solve_alpha(r.alpha_deg, 0.0).cl;
+            format!(" {diff:8.4}{mark}")
+        })
         .collect()
 }
 
 fn main() {
     let alphas = [-4.0, -2.0, 0.0, 4.0];
     let actual = Parameters::ACTUAL;
-    println!("CL viscous - CL inviscid at alpha {alphas:?}");
+    println!("CL viscous - CL inviscid at alpha {alphas:?}, *: modified closure");
     let table = |name: &str, flap: f64, panels: usize, p: Parameters| {
         study::set(p);
         println!("flap {flap:4.1} {name:32}{}", excess(flap, panels, &alphas));
@@ -56,7 +60,9 @@ fn main() {
         for n in [160, 240, 320, 480] {
             table(&format!("{n} panels"), flap, n, actual);
         }
-        for (wake_length, wake_node_factor) in [(0.5, 1.0), (2.0, 1.0), (2.0, 2.0), (4.0, 2.0)] {
+        for (wake_length, wake_node_factor) in
+            [(0.5, 1.0), (1.0, 2.0), (2.0, 1.0), (2.0, 2.0), (4.0, 2.0)]
+        {
             let p = Parameters {
                 wake_length,
                 wake_node_factor,

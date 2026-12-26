@@ -20,9 +20,10 @@ import numpy as np
 
 def load(path):
     elements = [[]]
-    for line in open(path).read().splitlines()[1:]:
+    lines = [l for l in open(path).read().splitlines() if not l.startswith("#")]
+    for line in lines[1:]:  # the first one is the name
         t = line.split()
-        if len(t) < 2 or t[0].startswith("#"):
+        if len(t) < 2:
             continue
         if t[0].startswith("999"):
             elements.append([])
