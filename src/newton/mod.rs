@@ -148,6 +148,8 @@ struct System<'a> {
     x: Vec<f64>,
     gamma: Vec<f64>,
     uw: Vec<f64>,
+    /// Reciprocal Courant number of the time terms in the Jacobian (0: Newton's method).
+    inv_courant: f64,
 }
 
 impl<'a> System<'a> {

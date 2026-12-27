@@ -57,6 +57,7 @@ impl<'a> System<'a> {
             x: vec![0.0; 3 * n + 2 + 3 * (nw - 1)],
             gamma: inter.gamma_inv.clone(),
             uw: inter.uw_inv.clone(),
+            inv_courant: 0.0,
             inter,
         }
     }
@@ -254,6 +255,31 @@ impl<'a> System<'a> {
             if k > 0 {
                 let b = self.base(r);
                 self.x[b + 2] = nd.m;
+            }
+        }
+        self.update_velocity();
+    }
+
+    /// Limit the displacement of the marched states to that of attached layers in the inviscid
+    /// flow (largest shape factors `laminar`, `turbulent`); the wake gets the momentum thickness
+    /// of the trailing edge.
+    pub(super) fn cap_shape(&mut self, laminar: f64, turbulent: f64) {
+        for i in 0..self.n {
+            let h = if self.is_turbulent(i) {
+                turbulent
+            } else {
+                laminar
+            };
+            let ue = (self.sgn(i) * self.inter.gamma_inv[i]).max(1e-3);
+            let m = self.x[3 * i + 2].abs().min(h * ue * self.x[3 * i + 1]);
+            self.x[3 * i + 2] = self.sgn(i) * m;
+        }
+        let theta = self.x[1] + self.x[3 * (self.n - 1) + 1];
+        for k in 0..self.nw {
+            let b = self.base(NodeRef::Wake(k));
+            self.x[b + 1] = theta;
+            if k > 0 {
+                self.x[b + 2] = turbulent * self.inter.uw_inv[k].max(1e-3) * theta;
             }
         }
         self.update_velocity();

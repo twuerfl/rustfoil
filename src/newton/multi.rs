@@ -231,6 +231,9 @@ pub(crate) enum MultiStart<'a> {
     March,
     /// Local march, improved by quasi-simultaneous sweeps (`quasi`).
     Sweeps(Sweeps),
+    /// Local march with the displacement of attached layers in the inviscid flow: the flow
+    /// shortly after an impulsive start.
+    CappedMarch,
     /// Converged state of a neighbouring operating point.
     Previous(&'a MultiNewtonState),
 }
@@ -239,11 +242,45 @@ impl<'a> MultiStart<'a> {
     /// Starting solution of element `k`.
     fn element(self, k: usize) -> Start<'a> {
         match self {
-            MultiStart::March | MultiStart::Sweeps(_) => Start::March,
+            MultiStart::March | MultiStart::Sweeps(_) | MultiStart::CappedMarch => Start::March,
             MultiStart::Previous(st) => Start::Previous(&st.elements[k].state),
         }
     }
 }
+
+/// How the iterations of an attempt are carried out.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Method {
+    /// Newton's method with the transition free from the start.
+    Free,
+    /// Newton's method with the transition held at the starting nodes at first.
+    HeldTransition,
+    /// Implicit steps in pseudo-time with the time terms of the unsteady boundary-layer
+    /// equations (`bl_equations::time_jacobian`). The time step grows with the falling
+    /// residual (switched evolution relaxation); the last steps are Newton's method, and only
+    /// they can converge. The states on the way are those of a developing separation, for which
+    /// Newton's linearization alone is too far from the solution.
+    PseudoTime,
+}
+
+/// First and smallest Courant number of the pseudo-time steps. Smaller ones do worse: in
+/// separated flow disturbances also run upstream, and the interval equations, which look
+/// upstream, damp those with long steps only.
+const COURANT_MIN: f64 = 1.0;
+/// Largest increase and decrease of the Courant number per step.
+const COURANT_UP: f64 = 2.0;
+const COURANT_DOWN: f64 = 0.2;
+/// Courant number from which the time terms are dropped (Newton's method).
+const COURANT_NEWTON: f64 = 1e5;
+/// Largest number of pseudo-time steps.
+const MAX_PSEUDO: usize = 300;
+/// Residual (Euclidean norm) above which an attempt is given up after `PSEUDO_TRIAL` steps.
+const PSEUDO_LOST: f64 = 1e3;
+const PSEUDO_TRIAL: usize = 20;
+
+/// Largest shape factors of the capped march: attached laminar and turbulent layers.
+const H_CAP_LAMINAR: f64 = 2.6;
+const H_CAP_TURBULENT: f64 = 1.6;
 
 /// Solve the coupled problem of all elements at `alpha_deg` from the starting solution
 /// `start`. Every iteration is counted in `effort`, which can stop the solution.
@@ -253,9 +290,10 @@ fn solve_multi(
     p: Params,
     xtr: [f64; 2],
     start: MultiStart<'_>,
-    freeze: bool,
+    method: Method,
     effort: &Effort,
 ) -> MultiNewtonSolution {
+    let freeze = method == Method::HeldTransition;
     let els = &solver.solver.geometry.elements;
     let inters = solver.interactions(alpha_deg);
     let mut systems = Vec::with_capacity(els.len());
@@ -275,6 +313,11 @@ fn solve_multi(
         .enumerate()
         .map(|(k, s)| s.load_start(start.element(k)))
         .collect();
+    if let MultiStart::CappedMarch = start {
+        for s in systems.iter_mut() {
+            s.cap_shape(H_CAP_LAMINAR, H_CAP_TURBULENT);
+        }
+    }
     sync(&mut systems);
     if let MultiStart::Previous(st) = start {
         shift_with_stagnation(&mut systems, st);
@@ -301,11 +344,16 @@ fn solve_multi(
     let mut frozen = freeze;
     // Transition step control of every element
     let mut tr_moves = vec![TransitionMoves::default(); systems.len()];
-    let max_it = effort.max_newton.unwrap_or(if frozen {
-        MAX_NEWTON_MULTI + FREEZE_MAX
-    } else {
-        MAX_NEWTON_MULTI
+    let max_it = effort.max_newton.unwrap_or(match method {
+        Method::Free => MAX_NEWTON_MULTI,
+        Method::HeldTransition => MAX_NEWTON_MULTI + FREEZE_MAX,
+        Method::PseudoTime => MAX_PSEUDO,
     });
+    let mut courant = match method {
+        Method::PseudoTime => COURANT_MIN,
+        _ => f64::INFINITY,
+    };
+    let mut r_before = f64::NAN;
     for it in 1..=max_it {
         if !effort.step() {
             break;
@@ -313,8 +361,24 @@ fn solve_multi(
         iterations = it;
         let mut res = vec![0.0; dim];
         let mut jac = BorderedMatrix::zeros(&dense);
+        let newton = courant >= COURANT_NEWTON;
+        for s in systems.iter_mut() {
+            s.inv_courant = if newton { 0.0 } else { 1.0 / courant };
+        }
         for s in &systems {
             s.assemble_into(&mut res, &mut jac);
+        }
+        if method == Method::PseudoTime {
+            // Courant number of the next step
+            let r = res.iter().map(|r| r * r).sum::<f64>().sqrt();
+            if it > PSEUDO_TRIAL && (r > PSEUDO_LOST || !r.is_finite()) {
+                break;
+            }
+            let ratio = (r_before / r).clamp(COURANT_DOWN, COURANT_UP);
+            if ratio.is_finite() {
+                courant = (courant * ratio).clamp(COURANT_MIN, COURANT_NEWTON);
+            }
+            r_before = r;
         }
         if frozen && it > FREEZE_MAX {
             frozen = false;
@@ -477,6 +541,12 @@ fn solve_multi(
         for s in systems.iter_mut() {
             s.limit_amplification();
         }
+        if nrm < NEWTON_TOL && rlx > 0.99 && !newton {
+            // Steady in time: Newton's method from here on
+            courant = COURANT_NEWTON;
+            r_before = f64::NAN;
+            continue;
+        }
         if nrm < NEWTON_TOL && rlx > 0.99 {
             if frozen {
                 frozen = false;
@@ -515,7 +585,10 @@ fn solve_multi(
         converged,
         iterations,
         last_step,
-        attempt: attempt(freeze),
+        attempt: match method {
+            Method::PseudoTime => NewtonAttempt::PseudoTime,
+            _ => attempt(freeze),
+        },
         state,
     }
 }
@@ -532,6 +605,9 @@ struct Cascade<'a> {
     /// converge.
     first_failed: RefCell<Option<MultiNewtonSolution>>,
 }
+
+/// Shares of the upwind weighting on the way back to the actual scheme (`pseudo_time`).
+const UPWIND_STEPS: [f64; 2] = [0.5, 0.0];
 
 /// Smallest incidence step [deg] of the continuation between operating points.
 const CONT_STEP_MIN: f64 = 0.25;
@@ -555,13 +631,13 @@ impl<'a> Cascade<'a> {
 
     /// Free transition first, then with the transition held at first.
     fn run(&self, alpha: f64, p: Params, start: MultiStart<'_>) -> Option<MultiNewtonSolution> {
-        for freeze in [false, true] {
+        for method in [Method::Free, Method::HeldTransition] {
             // The first attempt also provides the iterate of a failed point
             let first = self.first_failed.borrow().is_none();
             if !first && self.effort.stopped().is_some() {
                 return None;
             }
-            let sol = solve_multi(&self.solver, alpha, p, self.xtr, start, freeze, self.effort);
+            let sol = solve_multi(&self.solver, alpha, p, self.xtr, start, method, self.effort);
             if sol.converged {
                 return Some(sol);
             }
@@ -580,9 +656,17 @@ impl<'a> Cascade<'a> {
         state: &MultiNewtonState,
         alpha: f64,
     ) -> Option<MultiNewtonSolution> {
-        if let Some(sol) = self.run(alpha, p, MultiStart::Previous(state)) {
-            return Some(sol);
-        }
+        self.run(alpha, p, MultiStart::Previous(state))
+            .or_else(|| self.halved_continuation(p, state, alpha))
+    }
+
+    /// `continuation` over the incidence halfway.
+    fn halved_continuation(
+        &self,
+        p: Params,
+        state: &MultiNewtonState,
+        alpha: f64,
+    ) -> Option<MultiNewtonSolution> {
         if (alpha - state.alpha).abs() <= CONT_STEP_MIN {
             return None;
         }
@@ -607,7 +691,13 @@ impl<'a> Cascade<'a> {
             self.continuation(p, &anchor.state, alpha)
                 .map(|sol| (CascadeStage::ZeroIncidence, sol))
         };
-        prev.and_then(|st| self.continuation(p, st, alpha))
+        // From the neighbour in one step, in pseudo-time, then in smaller steps
+        let from_neighbour = |st: &MultiNewtonState| {
+            self.run(alpha, p, MultiStart::Previous(st))
+                .or_else(|| self.run_pseudo(p, MultiStart::Previous(st)))
+                .or_else(|| self.halved_continuation(p, st, alpha))
+        };
+        prev.and_then(from_neighbour)
             .map(|sol| (CascadeStage::Neighbour, sol))
             .or_else(|| from(&|a| self.run(a, p, MultiStart::March)))
             .or_else(|| from(&|a| self.run_sweeps(a, p)))
@@ -620,8 +710,46 @@ impl<'a> Cascade<'a> {
             .find_map(|&s| self.run(alpha, p, MultiStart::Sweeps(s)))
     }
 
+    /// Attempt in pseudo-time (`Method::PseudoTime`).
+    fn run_pseudo(&self, p: Params, start: MultiStart<'_>) -> Option<MultiNewtonSolution> {
+        if self.effort.stopped().is_some() {
+            return None;
+        }
+        let method = Method::PseudoTime;
+        let sol = solve_multi(
+            &self.solver,
+            self.alpha,
+            p,
+            self.xtr,
+            start,
+            method,
+            self.effort,
+        );
+        sol.converged.then_some(sol)
+    }
+
+    /// Solution in pseudo-time from the local march; if that fails, from the capped march with
+    /// the energy equation weighted upwind, which is then taken back to the actual scheme in
+    /// the steps `UPWIND_STEPS` (without convergence there, there is no solution).
+    fn pseudo_time(&self, p: Params) -> Option<Staged> {
+        let upwind = |w: f64| Params {
+            energy_upwind: w,
+            ..p
+        };
+        self.run_pseudo(p, MultiStart::March)
+            .or_else(|| {
+                let mut sol = self.run_pseudo(upwind(1.0), MultiStart::CappedMarch)?;
+                for w in UPWIND_STEPS {
+                    sol = self.run_pseudo(upwind(w), MultiStart::Previous(&sol.state))?;
+                }
+                Some(sol)
+            })
+            .map(|sol| (CascadeStage::Start, sol))
+    }
+
     /// `solve_point` with the parameters at homotopy end (`homotopy_params` with `t = 1`);
-    /// if that fails, from the solution at `t = 0` (no laminar-separation amplification,
+    /// if that fails, in pseudo-time (`pseudo_time`); if that fails too, from the solution at
+    /// `t = 0` (no laminar-separation amplification,
     /// mild transition shear stress) in the steps `HOMOTOPY_STEPS`, as for a single element.
     fn solve_homotopy(
         &self,
@@ -630,7 +758,13 @@ impl<'a> Cascade<'a> {
         prev: Option<&MultiNewtonState>,
     ) -> Option<Staged> {
         let p = |t: f64| homotopy_params(re, self.cond, t, ctau_scale);
-        self.solve_point(p(1.0), prev).or_else(|| {
+        let direct = self.solve_point(p(1.0), prev);
+        // Not for the modified closure of the last stage
+        let direct = direct.or_else(|| {
+            let actual = ctau_scale == 1.0;
+            actual.then(|| self.pseudo_time(p(1.0))).flatten()
+        });
+        direct.or_else(|| {
             let (stage, mut sol) = self.solve_point(p(0.0), prev)?;
             for &t in HOMOTOPY_STEPS.iter() {
                 sol = self.run(self.alpha, p(t), MultiStart::Previous(&sol.state))?;
@@ -862,5 +996,56 @@ fn multi_result(
         info,
         mach_check: inv.mach_check,
         elements,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::airfoil::{Airfoil, Point2D};
+    use crate::multi::MultiAirfoil;
+
+    /// NACA 2412 with a 0.3c NACA 0012 flap at 30 deg, incidence 0: Newton's method fails from
+    /// the local march, the pseudo-time steps reach a solution with the flap separated. It
+    /// solves the full equations: Newton's method started from it stays there.
+    #[test]
+    fn pseudo_time_ends_at_a_solution_of_the_full_equations() {
+        let naca = |code: &str| Airfoil::naca4(code, 160, true).unwrap().points;
+        let (sin, cos) = 30.0_f64.to_radians().sin_cos();
+        let flap = naca("0012")
+            .iter()
+            .map(|p| {
+                let (x, y) = (0.3 * p.x, 0.3 * p.y);
+                Point2D::new(0.95 + x * cos + y * sin, -0.04 - x * sin + y * cos)
+            })
+            .collect();
+        let mut geo = MultiAirfoil::from_contours("flap 30", vec![naca("2412"), flap]).unwrap();
+        geo.ref_chord = 1.0;
+        let solver = MultiPanelSolver::new(geo.repanel_for_coupling(240).unwrap()).unwrap();
+        let cond = OperatingConditions {
+            reynolds: 2.5e6,
+            ..Default::default()
+        };
+        let effort = Effort::new(&cond, None);
+        let cached = CachedMultiSolver::new(&solver);
+        let p = homotopy_params(cond.reynolds, &cond, 1.0, 1.0);
+        let run = |start: MultiStart<'_>, method: Method| {
+            solve_multi(&cached, 0.0, p, [1.0, 1.0], start, method, &effort)
+        };
+        assert!(!run(MultiStart::March, Method::Free).converged);
+        let sol = run(MultiStart::March, Method::PseudoTime);
+        assert!(sol.converged, "last step {:.2e}", sol.last_step);
+        assert_eq!(sol.attempt, NewtonAttempt::PseudoTime);
+        let again = run(MultiStart::Previous(&sol.state), Method::Free);
+        assert!(
+            again.converged && again.iterations <= 6,
+            "{}",
+            again.iterations
+        );
+        for (a, b) in sol.elements.iter().zip(&again.elements) {
+            for (x, y) in a.gamma.iter().zip(&b.gamma) {
+                assert!((x - y).abs() < 1e-4, "{x} against {y}");
+            }
+        }
     }
 }

@@ -415,6 +415,34 @@ pub(crate) fn residuals(a: &Node, b: &Node, sp: Span, regime: Regime, p: &Params
     }
 }
 
+/// Derivatives of the time terms of the unsteady integral equations at the end node `b` of an
+/// interval with respect to `(s1, theta, m, ue)` of that node, for the local time step
+/// `ds / u_e` (divide by the Courant number for a larger one). Integrating the unsteady
+/// boundary-layer equations over `y` adds
+/// `d(u_e delta*)/dt / u_e^2` to the momentum equation and
+/// `(d[u_e^2 (delta* + theta)]/dt - 2 u_e delta* du_e/dt) / u_e^3` to the equation of the
+/// kinetic energy; the shape equation is the difference of the two divided by `theta*` and
+/// `theta`. The amplification and the logarithm of `C_tau` are convected with `u_e`.
+pub(crate) fn time_jacobian(b: &Node, regime: Regime, p: &Params) -> [[f64; 4]; 3] {
+    let ue = b.ue.max(1e-6);
+    let theta = b.theta.max(1e-12);
+    let (hs, d_s1) = match regime {
+        Regime::Laminar => (laminar_terms(b, p).0, 1.0),
+        _ => (
+            turbulent_closure(b, p, regime == Regime::Wake).hs,
+            1.0 / b.s1.max(1e-8),
+        ),
+    };
+    let mom = [0.0, 0.0, 1.0 / (ue * theta), 0.0];
+    let f = 1.0 / (ue * ue * hs * theta);
+    let energy = [0.0, f * ue * ue, f * ue, f * (2.0 * ue * theta - b.m)];
+    [
+        [d_s1, 0.0, 0.0, 0.0],
+        mom,
+        std::array::from_fn(|i| energy[i] - mom[i]),
+    ]
+}
+
 /// Laminar fraction of an interval in which transition occurs: free transition where the
 /// predicted amplification reaches `n_crit`, forced transition at `sp.s_forced`, whichever
 /// comes first.
@@ -1062,6 +1090,41 @@ mod tests {
         );
         assert!((0.55..0.75).contains(&x_tr), "transition at x {x_tr}");
         assert!((0.0045..0.0060).contains(&cd), "Cd {cd}");
+    }
+
+    /// The time terms against the change of the defects of momentum `u_e delta*` and energy
+    /// `u_e^2 (delta* + theta)` themselves.
+    #[test]
+    fn time_terms_are_those_of_the_unsteady_equations() {
+        let p = Params::new(1e6, 9.0);
+        for (regime, h, s1) in [(Regime::Laminar, 2.6, 3.0), (Regime::Turbulent, 1.8, 0.005)] {
+            let a = Node {
+                s1,
+                theta: 1e-3,
+                m: 1.2 * h * 1e-3,
+                ue: 1.2,
+            };
+            let hs = match regime {
+                Regime::Laminar => laminar_terms(&a, &p).0,
+                _ => turbulent_closure(&a, &p, false).hs,
+            };
+            let d = [1e-4 * s1, 1e-7, 3e-7, 2e-4];
+            let b = Node {
+                s1: a.s1 + d[0],
+                theta: a.theta + d[1],
+                m: a.m + d[2],
+                ue: a.ue + d[3],
+            };
+            let energy = |n: &Node| n.ue * n.m + n.ue * n.ue * n.theta;
+            let momentum = (b.m - a.m) / (a.ue * a.theta);
+            let shape = (energy(&b) - energy(&a) - 2.0 * a.m * (b.ue - a.ue))
+                / (a.ue * a.ue * hs * a.theta)
+                - momentum;
+            let j = time_jacobian(&a, regime, &p);
+            let t = j.map(|row| row.iter().zip(&d).map(|(x, y)| x * y).sum::<f64>());
+            assert!((t[1] / momentum - 1.0).abs() < 1e-9);
+            assert!((t[2] - shape).abs() < 1e-6, "{} {shape}", t[2]);
+        }
     }
 
     #[test]

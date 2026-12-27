@@ -52,6 +52,21 @@ impl System<'_> {
         }
     }
 
+    /// Add the time terms of an implicit step from the current state (`ble::time_jacobian`) to
+    /// the derivatives of an interval ending at `b`. The residuals stay those of the steady
+    /// equations.
+    fn add_time_terms(&self, jl: &mut [[f64; 9]; 3], b: &Node, regime: Regime) {
+        if self.inv_courant == 0.0 {
+            return;
+        }
+        let t = ble::time_jacobian(b, regime, &self.p);
+        for (row, t) in jl.iter_mut().zip(&t) {
+            for (x, d) in row[4..8].iter_mut().zip(t) {
+                *x += self.inv_courant * d;
+            }
+        }
+    }
+
     /// Residual vector and Jacobian of the whole system (single element).
     pub(super) fn assemble(&self) -> (Vec<f64>, BorderedMatrix) {
         let mut res = vec![0.0; self.dim()];
@@ -135,7 +150,8 @@ impl System<'_> {
                 let (a, b) = (self.node(ra), self.node(rb));
                 let ib = idx[k];
                 let sp = self.span(side, xi[k - 1], xi[k]);
-                let (r, jl) = ble::jacobian(&a, &b, sp, self.regime[ib], &p);
+                let (r, mut jl) = ble::jacobian(&a, &b, sp, self.regime[ib], &p);
+                self.add_time_terms(&mut jl, &b, self.regime[ib]);
                 self.add_block(jac, res, 3 * ib, &r, &jl, Some(ra), rb, Some(&shift));
             }
         }
@@ -166,7 +182,8 @@ impl System<'_> {
         for k in 1..self.nw {
             let (ra, rb) = (NodeRef::Wake(k - 1), NodeRef::Wake(k));
             let (a, b) = (self.node(ra), self.node(rb));
-            let (r, jl) = ble::jacobian(&a, &b, self.wake_span(k), Regime::Wake, &p);
+            let (r, mut jl) = ble::jacobian(&a, &b, self.wake_span(k), Regime::Wake, &p);
+            self.add_time_terms(&mut jl, &b, Regime::Wake);
             self.add_block(jac, res, self.base(rb), &r, &jl, Some(ra), rb, None);
         }
     }

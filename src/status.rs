@@ -121,6 +121,9 @@ pub enum NewtonAttempt {
     HeldTransition,
     /// Homotopy in the transition parameters (ends at the actual values).
     Homotopy,
+    /// Implicit steps in pseudo-time, the last ones Newton's method on the full equations
+    /// (multi-element airfoils).
+    PseudoTime,
 }
 
 impl fmt::Display for NewtonAttempt {
@@ -129,6 +132,7 @@ impl fmt::Display for NewtonAttempt {
             Self::Free => "free",
             Self::HeldTransition => "held-transition",
             Self::Homotopy => "homotopy",
+            Self::PseudoTime => "pseudo-time",
         })
     }
 }
