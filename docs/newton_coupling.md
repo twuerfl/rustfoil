@@ -455,7 +455,10 @@ Hinterkantenwerte (Massenerhaltung).
     abgelösten Klappe ist die Verdrängung dort noch lange nicht abgeklungen, und der letzte Knoten
     nahm den Rest auf (u_e 1,76, H an der Untergrenze). Jetzt enden alle Nachläufe eine Tiefe des
     größten Elements hinter der letzten Hinterkante. (b) Die Untergrenze von H im Nachlauf war 1,01;
-    der dünne Nachlauf einer anliegenden Klappe kommt über diese Länge auf 1,009. Sie ist jetzt 1,002.
+    der dünne Nachlauf einer anliegenden Klappe kommt über diese Länge auf 1,009. Sie ist jetzt 1,002,
+    aber nur bei Mehrelement-Profilen: beim Einzelprofil brachte sie an 200 geprüften Punkten keine
+    andere Lösung, an einzelnen Punkten aber deutlich mehr Iterationen (z. B. 60 → 258), und zwei Punkte
+    kamen nicht mehr unter 400 Iterationen zum Ziel.
     Ohne (b) kostete (a) 12 von 16 Punkten bei NLF + 0012-Klappe 10°.
   - Kaskade: nach dem Schritt vom Nachbarpunkt und vor dessen Halbierung; sonst nach allen Wegen
     zum vollen Gleichungssystem, vor der Homotopie; nicht in der letzten Stufe. Starts: Startmarsch, dann Marsch mit
@@ -469,6 +472,12 @@ Hinterkantenwerte (Massenerhaltung).
     Zeitschritte sind schlechter. Mögliche Erklärung, nicht nachgewiesen: in abgelöster Strömung
     laufen Störungen auch stromauf, und die nach stromauf blickenden Intervallgleichungen dämpfen
     sie nur bei großen Schritten. Größte Schrittzahl 300 statt 180: 40 statt 33 von 48 Punkten.
+  - Nachprüfung: An allen konvergierten Endständen (`high`, NACA 2412 + 0012, NLF + 0012, NLF Fowler 25 %) ist das größte Residuum
+    der vollen Gleichungen höchstens 4·10⁻⁹, bei den Lösungen aus der Pseudozeit wie bei den übrigen.
+  - Verloren gegenüber vorher: NLF, Fowler 25 %, Aussparung offen, 10°, Re 10⁶, α = −4° (240 Panels) hatte
+    eine Lösung über die Homotopie und hat jetzt auch mit 3000 Iterationen keine. NACA 2412 + 0012, 20°, Re 10⁶,
+    α = 4° konvergiert jetzt schon vom Startmarsch; die Tests in `tests/flap_benchmark.rs` benutzen deshalb
+    andere Beispielpunkte.
   - Nicht versucht: Diffusion in Strömungsrichtung als Glättung.
   - Nicht gelöst: 30-%-Fowler-Klappen bei 30 und 40°. Bei NACA 4415, 30°, liegt es an der Unterseite des
     Hauptflügels in der Aussparung (Knoten 130–135 bei 240 Panels): lange laminare Blase mit H über

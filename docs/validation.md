@@ -286,7 +286,7 @@ Von den 568 Punkten ohne Lösung scheitern 399 in allen Stufen der Kaskade; 169 
 
 Die Tabellen entstanden, bevor die Fortsetzung von α = 0 vor die Märsche gestellt wurde (Nachtrag 11 in [Newton-Kopplung](newton_coupling.md)). `changes` wurde danach vollständig wiederholt, `full` nur in 48 Punkten (320 Panels, 5 und 20°, Re = 10⁶ und 9·10⁶, nur Fälle ohne Lösung bei α = 0, wo die Reihenfolge wirken kann): alle Beiwerte gleich (fünf Nachkommastellen in CL); die Iterationszahl weicht bei 54 von 576 und 13 von 48 Punkten ab.
 
-**Panelierung nach Kriterien im Benchmark** (`mesh`: 10 und 20° Klappe, Re = 2,5·10⁶, α = −4…8°, 160 / 240 / 320 / 400 Panels je Tiefe, höchstens 600 Iterationen je Punkt; gleiche Panelzahl in beiden Verteilungen; gezählt sind nur Lösungen der vollen Gleichungen):
+**Panelierung nach Kriterien im Benchmark, Stand vor der Pseudozeit** (Ergebnis danach am Ende dieses Abschnitts; `mesh`: 10 und 20° Klappe, Re = 2,5·10⁶, α = −4…8°, 160 / 240 / 320 / 400 Panels je Tiefe, höchstens 600 Iterationen je Punkt; gleiche Panelzahl in beiden Verteilungen; gezählt sind nur Lösungen der vollen Gleichungen):
 
 | Profil | konvergiert Kanten → Kriterien (von 32) | mit allen vier Panelzahlen (von 8 Betriebspunkten) |
 | :--- | :---: | :---: |
@@ -308,7 +308,7 @@ Dasselbe für die Konturänderungen (`changes`, 240 Panels, höchstens 600 Itera
 | 30° | 36 → 9 | 7 → 0 | 3 → 5 |
 | **alle** | **153 → 134 von 288** | **31 → 29 von 72** | **11 → 10** |
 
-Wo alle vier Konturen mit beiden Verteilungen konvergieren (21 Betriebspunkte), sinkt die mittlere Streuung von CL von 0,0053 auf 0,0013, und kein Fall liegt mehr über 0,02 (bisher zwei). Bei 30° Klappe ist die neue Verteilung aber deutlich schlechter; die Ursache ist nicht untersucht. Sie ist deshalb eine Option; Standard der viskosen Rechnung bleibt `repanel_for_coupling`. **Die Abhängigkeit der Konvergenz von Konturänderungen ist damit nicht behoben.** Nicht gerechnet: `full`, höhere Grenzen des Aufwands, die übrigen Profile mit `changes`.
+Wo alle vier Konturen mit beiden Verteilungen konvergieren (21 Betriebspunkte), sinkt die mittlere Streuung von CL von 0,0053 auf 0,0013, und kein Fall liegt mehr über 0,02 (bisher zwei). Bei 30° Klappe war die neue Verteilung in diesem Stand deutlich schlechter; mit der Pseudozeit ist das nicht mehr so (siehe unten). Nicht gerechnet: `full`, höhere Grenzen des Aufwands, die übrigen Profile mit `changes`.
 
 **Abgelöste Klappen** (`high`: 30 und 40° Klappe, Re = 2,5·10⁶, α = −4…8°, 240 und 320 Panels, höchstens 1500 Iterationen je Punkt; vorher → mit Pseudozeit und längerem Nachlauf der Klappe, Nachtrag 14 in [Newton-Kopplung](newton_coupling.md); nur Lösungen der vollen Gleichungen, je Winkel von 8):
 
@@ -324,6 +324,21 @@ NLF und NACA 4415 mit 30-%-Fowler-Klappe lösen hier weiterhin keinen Punkt (0 v
 Prüfung der gewonnenen Lösungen: 240 gegen 320 Panels Unterschied in CL im Median 0,0013, höchstens 0,005 (Kanten, 11 Betriebspunkte); CL steigt gleichmäßig mit α; verschiedene Wege (Startmarsch, begrenzter Marsch, Nachbarpunkt) führen meist auf dieselbe Lösung; Newton von der Lösung aus bleibt dort (Modultest). Die Klappe ist dabei ganz abgelöst (NACA 2412 + 0012-Klappe, 30°, α = 0°: CL 1,54, CD 0,073; bei 20° anliegend 1,54). Messungen dazu gibt es nicht. Grenzschichtgleichungen in ganz abgelöster Strömung sind eine Näherung; Netzunabhängigkeit belegt die Lösung der Gleichungen, nicht die Güte der Werte.
 
 Gegenprobe außerhalb der zum Einstellen benutzten Punkte (`changes`, 10…30°, Re = 2,5 und 4,5·10⁶, drei Profile, Kanten, 288 Punkte): 209 → 232, kein Punkt verloren, Iterationen 137 800 → 105 800. An den 209 gemeinsamen Punkten ändert sich CL im Median um 0,0001, an 8 Punkten um mehr als 0,02 und bis 0,18: alle NACA 2412 + 0012-Klappe, 30°, Re = 4,5·10⁶, wo schon vorher jede Konturänderung eine andere Lösung gab (CL 1,02 bis 1,24 bei −4°). Bei kleinen Klappenwinkeln (`mesh`, 10 und 20°, vier Profile, Kanten, 128 Punkte) bringt es nichts: 93 → 89, bei NACA 4415 mit 30-%-Fowler-Klappe 16 → 12 von 32 (fünf Punkte verloren, einer gewonnen; drei davon sind eine Polare mit 160 Panels, deren Start bei α = 0° jetzt scheitert).
+
+**Beide Verteilungen mit Pseudozeit** (`changes`, 240 Panels, höchstens 1500 Iterationen; NACA 2412 + 0012-Klappe, NLF + 0012-Klappe, NLF Fowler 25 %; vier Konturen je Betriebspunkt, die sich um höchstens 0,0001 Tiefen unterscheiden):
+
+| Klappe | konvergiert Kanten → Kriterien (von 96) | alle vier Konturen (von 24) | nur ein Teil der Konturen | mittlere Streuung von CL über die Konturen |
+| :---: | :---: | :---: | :---: | :---: |
+| 10° | 82 → 88 | 19 → 22 | 2 → 0 | 0,0016 → 0,0015 |
+| 20° | 72 → 88 | 16 → 22 | 3 → 0 | 0,0060 → 0,0011 |
+| 30° | 78 → 89 | 19 → 20 | 2 → 3 | 0,0278 → 0,0039 |
+| **alle** | **232 → 265 von 288** | **54 → 64 von 72** | **7 → 3** | **0,0120 → 0,0022** |
+
+(Streuung an den 52 Betriebspunkten, die mit beiden Verteilungen für alle vier Konturen konvergieren.) 41 Punkte gewonnen, 8 verloren, Iterationen 105 800 → 57 100. An diesen Profilen verschwindet die Abhängigkeit von kleinen Konturänderungen also weitgehend. Dagegen sprechen drei Befunde, deshalb bleibt `repanel_for_coupling` der Standard:
+
+- 40° Klappe (`high`): 13 statt 19 von 24 Punkten.
+- NACA 4415, Fowler 30 % (`mesh`, 10 und 20°): 10 statt 12 von 32.
+- NLR 7301, der einzige gemessene Fall mit viskoser Polare (240 Panels je Tiefe): bis 11,1° ändert sich CL um höchstens 0,02, aber zwischen 12,1 und 13,1° springt die Lösung von 3,15 auf 3,45 (Kanten 3,26 und 3,25, gemessen 3,06 und 3,14), offenbar auf einen anderen Lösungsast. Der Auftrieb liegt danach 0,3 über der Messung; nicht weiter untersucht.
 
 ### Gegen Windkanalmessungen
 
