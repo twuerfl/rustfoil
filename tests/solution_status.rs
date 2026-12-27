@@ -6,7 +6,8 @@
 
 use rustfoil::{
     Airfoil, CascadeStage, FlapSpec, FoilError, MachStatus, MultiAirfoil, MultiPanelSolver,
-    OperatingConditions, PanelSolver, PointStatus, Polar, SolverMode, builtin_airfoil,
+    OperatingConditions, PanelSolver, PointStatus, Polar, SolverMode, TurbulentClosure,
+    builtin_airfoil,
 };
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -377,4 +378,13 @@ fn text_formats_show_missing_hinge_moments() {
     let csv = polar.to_csv();
     let row: Vec<&str> = csv.lines().nth(1).unwrap().split(',').collect();
     assert_eq!((row[1], row[11]), ("NaN", "NaN"));
+}
+
+/// Stored conditions of earlier versions name the published constants `Standard`; they keep
+/// their meaning, not the new default.
+#[test]
+fn earlier_name_of_the_published_closure() {
+    let read: TurbulentClosure = serde_json::from_str("\"Standard\"").unwrap();
+    assert_eq!(read, TurbulentClosure::Published);
+    assert_eq!(TurbulentClosure::default(), TurbulentClosure::Measured);
 }

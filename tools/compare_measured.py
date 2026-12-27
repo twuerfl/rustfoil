@@ -53,6 +53,7 @@ def geometry_dat(meta, path):
 
 
 FALLBACKS = []
+EXTRA = []  # further options of `rustfoil polar`
 
 
 def rustfoil_polar(dat, meta, re, a0, a1):
@@ -63,7 +64,7 @@ def rustfoil_polar(dat, meta, re, a0, a1):
         [EXE, "polar", "--dat", dat, "--re", str(re), "--mach", meta.get("mach", "0"),
          "--ncrit", meta.get("ncrit", "9"), "--xtr-top", xt, "--xtr-bot", xb,
          "--alpha-start", str(a0), "--alpha-end", str(a1), "--alpha-step", str(STEP),
-         "--format", "csv"], capture_output=True, text=True, check=True,
+         "--format", "csv", *EXTRA], capture_output=True, text=True, check=True,
         env={**os.environ, "RUSTFOIL_NEWTON_FALLBACK": "1"})
     FALLBACKS.extend((re, line.split()[2]) for line in proc.stderr.splitlines()
                      if "not converged" in line)
@@ -140,7 +141,11 @@ def main():
     ap.add_argument("--xfoil", default="/tmp/opencode/Xfoil/bin/xfoil")
     ap.add_argument("--case", help="only files whose name contains this")
     ap.add_argument("-v", "--verbose", action="store_true", help="print every point")
+    ap.add_argument("--published-closure", action="store_true",
+                    help="published constants of the turbulent closure, not the default")
     args = ap.parse_args()
+    if args.published_closure:
+        EXTRA.append("--published-closure")
     have_xfoil = os.path.exists(args.xfoil)
     codes = ["rustfoil"] + (["xfoil"] if have_xfoil else [])
     total = {c: ([], []) for c in codes}

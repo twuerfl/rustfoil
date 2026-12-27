@@ -55,7 +55,7 @@ Klappen (0,25c-Klappe, Re = 10⁶, NACA 0009/0012/2412/4412/23012, δ = −10…
 
 `tests/data/measured/` (`tools/fetch_measurements.py`): NACA 0012 bei Re = 6·10⁶ (Abbott & von Doenhoff; Ladson, NASA TM 4074, mit Stolperband; über NASA TMR), E387 im Langley Low-Turbulence Pressure Tunnel bei Re = 10⁵…4,6·10⁵ (NASA TM-4062, Tabelle B1, von Hand aus dem Scan übertragen) und 19 Messreihen der UIUC Low-Speed Airfoil Tests bei Re = 10⁵…5·10⁵ (E387, NACA 2414/2415, SD7037 und S7012 mit 0/5/10° Klappe, die Laminarprofile SD7003, FX 63-137, RG15, SD6060, NACA 64A010, MH32, SD7062 und SG6043, die letzten beiden auch mit Stolperband). *The UIUC data were produced under the UIUC Low-Speed Airfoil Tests program* (Selig et al., Summary of Low-Speed Airfoil Data Vols. 1–3); Lizenzbedingungen in `tests/data/measured/UIUC_NOTICE.TXT` und `GPL.TXT`.
 
-RMS über den Bereich anliegender Strömung, ΔCL bei gleichem α, ΔCD/CD bei gleichem CL (`python3 tools/compare_measured.py`, XFOIL 6.99 auf derselben Geometrie):
+RMS über den Bereich anliegender Strömung, ΔCL bei gleichem α, ΔCD/CD bei gleichem CL (`python3 tools/compare_measured.py --published-closure`, XFOIL 6.99 auf derselben Geometrie):
 
 | Gruppe | rustfoil ΔCL / ΔCD | XFOIL ΔCL / ΔCD |
 | :--- | :---: | :---: |
@@ -66,9 +66,11 @@ RMS über den Bereich anliegender Strömung, ΔCL bei gleichem α, ΔCD/CD bei g
 | **NACA 0012 und UIUC (21 Messreihen)** | **0,095 / 14,2 %** | **0,089 / 14,8 %** |
 | E387, NASA LTPT (Re 10⁵–4,6·10⁵) | 0,043 / 8 % | 0,041 / 12 % |
 
+Mit dem neuen Standard, in 1°-Schritten gerechnet (`stall_fit low`), geben dieselben 21 Messreihen 0,085 / 13,7 % statt 0,092 / 13,4 % mit den veröffentlichten Konstanten: der Auftrieb wird besser, der Widerstand unwesentlich schlechter.
+
 ![rustfoil gegen Windkanalmessungen: E387 (NASA TM-4062) und NACA 0012 (NASA TM-4074)](example.png)
 
-*E387 (NASA LTPT, Re = 1–4,6·10⁵) und NACA 0012 mit Stolperband (Re = 6·10⁶): Messung (Kreise), rustfoil (Linien), XFOIL 6.99 (gepunktet), `uv run tools/plot_example.py`. NACA 0012 bei α = 14°: Punkt mit Vorbehalt, im Bild noch mit veränderter Schließung, heute mit veränderter Diskretisierung (siehe [Grenzen](limitations.md)).*
+*E387 (NASA LTPT, Re = 1–4,6·10⁵) und NACA 0012 mit Stolperband (Re = 6·10⁶): Messung (Kreise), rustfoil (Linien), XFOIL 6.99 (gepunktet), `uv run tools/plot_example.py` (Bild mit den veröffentlichten Konstanten; neu erzeugt verwendet es den neuen Standard). NACA 0012 bei α = 14°: Punkt mit Vorbehalt, im Bild noch mit veränderter Schließung, heute mit veränderter Diskretisierung (siehe [Grenzen](limitations.md)).*
 
 Beide Codes weichen ähnlich stark und meist in dieselbe Richtung ab: bei UIUC liegt CL rechnerisch etwa 0,05 zu hoch (≈ 0,4° Winkelversatz), die Klappen der UIUC-Modelle (Bandscharnier, Spaltabdeckung) wirken in der Messung deutlich schwächer als die ideal glatte Wölbklappe der Rechnung, und der Rauigkeitswiderstand der Stolperbänder ist nicht modelliert.
 
@@ -129,9 +131,11 @@ $$B = 0{,}75\,(1 + 0{,}35\,w), \qquad w = 1 - \exp(-0{,}243\sqrt z - 0{,}15 z), 
 - **Begründung**: B wirkt über Gleitgeschwindigkeit und Gleichgewichts-Schubspannung auf den äußeren Teil der Grenzschicht. Dessen Nachlaufanteil fehlt bei kleinem $Re_\theta$ und ist erst bei einigen Tausend voll ausgebildet. In kurzen Ablöseblasen ($Re_\theta$ einige Hundert) bleibt es also beim alten Wert, in der dicken Schicht vor der Hinterkante gilt B ≈ 1,0. Das erklärt, **wo** eine Änderung wirken darf; dass sie B betrifft und wie groß sie ist, ist **angepasst, nicht hergeleitet**.
 - **Quelle von w**: Hasan, Larsson, Pirozzoli, Pecnik, arXiv 2307.02199, Gl. (5), nachgelesen (dort Π = 0,69·w, an DNS ohne Druckgradient angepasst; die Form geht laut diesem Aufsatz auf Cebeci und Smith 1974 zurück, dort nicht nachgelesen). Die Übertragung auf Strömung mit Druckanstieg ist eine Annahme.
 - **Eine freie Konstante** (0,35), nur an der Gruppe `fit` gewählt. RMS-Abweichung des Höchstauftriebs bei 0,30 / 0,35 / 0,40: ohne NACA 0009 5,3 / 4,9 / 5,0 % (Mittel +1,8 / +0,2 / −1,6 %), mit ihm 7,1 / 6,5 / 6,1 %. NACA 0009 wurde wie bisher getrennt gesehen; mit ihm wäre die Wahl 0,40. Bei Re unter 5·10⁵ wurden 0,35 und 0,40 ebenfalls gerechnet, bevor 0,35 endgültig feststand (Widerstand des E387 10,0 gegen 10,9 %). Die zurückgehaltenen Profile wurden erst mit der fertigen Form gerechnet.
+- **Wie fest die 0,35 steht** (Parabel durch die drei gerechneten Werte, ohne NACA 0009): bester Wert 0,37; lässt man je eine Messreihe weg, 0,35…0,38; ohne die beiden Reihen mit Messlücke am Maximum (TM 4074, Re = 3,9 und 11,9·10⁶) 0,36. Die Wahl hängt also nicht an einem Profil. **Nach Reynoldszahl geteilt ist sie ein Kompromiss**: 0,47 bei Re ≤ 1,5·10⁶ (über den gerechneten Bereich hinaus), 0,34 bei 2…4·10⁶, 0,32 ab 6·10⁶. Die Form gibt die Abhängigkeit von der Reynoldszahl nur ungefähr wieder.
+- **Kein bloßer Ausgleich am Maximum**: der Winkel des Höchstauftriebs liegt an den zurückgehaltenen Profilen im Mittel 0,7° statt 3,2° zu hoch, und der Auftrieb davor wird mit besser. Ein Rest bleibt: in anliegender Strömung ist CL weiter im Mittel um 0,02 (`withheld`) bis 0,05 (`fit`) zu hoch; wo das Maximum trotzdem stimmt, ist die Ablösung entsprechend etwas zu stark.
 - **Verworfen**: B überall größer (× 1,3 und 1,4: am Höchstauftrieb gleich gut, aber Widerstand des E387 8 → 27 %); B abhängig vom Formfaktor (Umschlag um H = 2,0, Breite 0,3, Zuwachs 0,4; nur dieser eine Satz gerechnet: RMS 7,3 %, zwei Konstanten mehr); eine geglättete Wurzel bei $Re_\theta$ = 425 (Konvergenz nicht besser).
 
-`stall_fit`, 160 Panels; Mittel / RMS; „vorher“ = `Published`. ΔCL bei gleichem α und ΔCD bei gleichem CL im anliegenden Bereich (bis 2° vor dem gemessenen Maximum):
+`stall_fit`, 160 Panels; Mittel / RMS; „vorher“ = `Published`. ΔCL bei gleichem α im anliegenden Bereich (bis 2° vor dem gemessenen Maximum), ΔCD bei gleichem CL; Widerstandspolaren ohne Angabe von α gehen vollständig ein, also auch nahe am Höchstauftrieb:
 
 | Gruppe | CL_max vorher | **CL_max jetzt** | ΔCL vorher | **jetzt** | ΔCD vorher | **jetzt** |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
@@ -154,11 +158,25 @@ Bei Re = 6·10⁶ (`stall_set`, 160 / 240 Panels): NACA 0012 mit Umschlag 5 % un
 **Was schlechter wird:**
 
 - **E387, Re = 2·10⁵: ΔCD 9 → 17 %**, und **SG6043, Re 1,5…3·10⁵: ΔCD 8…9 → 13…16 %** (alle Re: 9,9 → 14,2 %). Punktweise (Re 2·10⁵; SG6043 auch 1,5·10⁵) bleibt der Widerstand in anliegender Strömung gleich oder wird etwas besser; die Verschlechterung sitzt in den letzten Grad vor dem Höchstauftrieb (E387 bei 8°: +26 → +65 %), wo die Rechnung zu früh ablöst. Der Höchstauftrieb selbst wird dort besser (E387 1,33 → 1,25, gemessen 1,23).
-- **GA(W)-1 bei Re = 5,7 und 9,2·10⁶**: CL_max +5 → −8 %, ΔCL 0,06 → 0,08 und 0,01 → 0,11. Die Messwerte sind ohne die Kanalkorrektur von etwa 2 % angegeben.
+- **GA(W)-1 bei Re = 5,7 und 9,2·10⁶**: CL_max +5 → −8 %, ΔCL 0,06 → 0,08 und 0,01 → 0,11; bei 9,2·10⁶ auch ΔCD 31 → 40 %. Die Messwerte sind ohne die Kanalkorrektur von etwa 2 % angegeben.
 - **NLF(1)-0215F mit −10° Klappe**: CL_max +12,8 → −10,2 %, ΔCL 0,034 → 0,053. **NLF(1)-0215F bei negativem Auftrieb** (Re = 4,5·10⁶, 160 Panels): Newton-Lösungen enden bei −11° statt −13°.
+- **NACA 23012 bei Re = 6 und 9·10⁶** (Gruppe `fit`): CL_max +4 → −9 und −8 %. Beim 23015 wechselt nur das Vorzeichen (+7 → −7 %, +10 → −5 %). Ab 6·10⁶ rechnet der neue Standard also bei 23012, 23015 und GA(W)-1 zu wenig Höchstauftrieb, wo der alte zu viel gab.
+- NACA 0012 (TN 1945) bei 3·10⁶: CL_max +0,9 → −5,9 %; TM 4074 mit Rauigkeit bei 4·10⁶ −7,7 % (vorher +12,5 %).
+- Kleine Reynoldszahlen, einzelne Reihen: SD7062 ΔCL 0,012 → 0,031 (3·10⁵) und 0,017 → 0,028 (4·10⁵), mit Stolperband ΔCD 23 → 28 % (10⁵); SG6043 ΔCL 0,02…0,035 → 0,03…0,05 (3…5·10⁵).
 - NACA 0012 bei 6·10⁶, frei: ΔCD 10,7 → 11,8 %.
 - **Konvergenz**: Einzelpunkte ohne Rückfall (`forbid_fallback`, 21 Profile und Klappenprofile, Re 0,2 / 1 / 3 / 8·10⁶, −8…12°): 867 → 854 von 924, davon Klappen bei 2·10⁵ 98 → 90 von 121; Iterationen +8 %. Die Suche nach dem Höchstauftrieb braucht dagegen weniger Iterationen (`fit` 67000 → 32000, `withheld` 40000 → 31000). Laufzeiten sind auf einer stark belasteten Maschine nicht verlässlich gemessen; kein Hinweis auf eine Verlangsamung über die Iterationen hinaus.
-- NACA 2412 mit 15° Klappe, Re = 10⁶: Klappenwirksamkeit bei 0° nur 0,70; die Schranken in `tests/flap_verification.rs` sind dafür gelockert (0,70 → 0,65; Auftriebssprung 0,08 → 0,16).
+- NACA 2412 mit 15° Klappe, Re = 10⁶: Klappenwirksamkeit bei 0° nur 0,70; nur für diesen Fall sind die Schranken in `tests/flap_verification.rs` gelockert (0,70 → 0,65; Auftriebssprung 0,08 → 0,16).
+
+**Kleinster Auftrieb (negativer Abriss)**, nicht in der Anpassung verwendet (`cargo run --release --example min_lift`, Re = 6·10⁶, 160 Panels; Messwerte mit dem Auge aus den Diagrammen, etwa ±0,02):
+
+| Profil | gemessen | `Published` | **`Measured`** |
+| :--- | :---: | :---: | :---: |
+| NACA 1410 | −1,20 | −1,68 | −1,40 |
+| NACA 4412 | −0,79 | −1,48 | −1,29 |
+| NACA 4415 | −0,87 | −1,55 (bis −20° kein Minimum) | −1,30 |
+| NLF(1)-0215F | −0,49 | −0,81 | −0,71 |
+
+Besser, aber **der Betrag bleibt um 17…63 % zu groß, auf der unsicheren Seite**; für Lasten im Rückenflug ist der gerechnete kleinste Auftrieb gewölbter Profile nicht brauchbar. Die Suche selbst findet mit dem neuen Standard in allen 44 geprüften Fällen (elf Profile, Re = 1, 3, 6 und 9·10⁶) ein Minimum, teils mit Rückfallpunkten; mit den veröffentlichten Konstanten in 36. Beim NLF(1)-0215F bei Re = 10⁶ liegt es schon bei −0,17 und −7,5° (vorher −0,53 bei −20°, ohne Minimum); eine Messung dazu fehlt.
 
 **Nicht behoben**: der Auftrieb in anliegender Strömung beim NACA 0012 (+5…7 % bei 4…10°), der um 10…15 % zu kleine Widerstand bei hohen Reynoldszahlen, der plötzliche Abriss und NACA 0009.
 

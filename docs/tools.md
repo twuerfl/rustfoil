@@ -27,6 +27,7 @@ Sie rechnen die Tabellen unter [Höchstauftrieb](validation.md#höchstauftrieb-b
 | Aufruf | Inhalt |
 | :--- | :--- |
 | `cargo run --release --features study --example stall_fit fit\|withheld\|low [Variante …]` | Turbulente Schließung gegen Messreihen durch den Abriss und bei kleinen Reynoldszahlen (je Gruppe und Variante 2–7 min); Zusammenfassung mit `tools/stall_summary.py` |
+| `cargo run --release --example min_lift` | Kleinster Auftrieb bei Re = 6·10⁶ mit beiden Schließungen gegen Messungen |
 | `cargo run --release --example stall_set [max-lift \| published] [Panels …]` | Höchstauftrieb bei Re = 6·10⁶ gegen Messungen; Modus, Stufe und Ablösepunkt je Winkel; `max-lift` mit der empirischen Schließung |
 | `cargo run --release --features study --example closure_reference [A,B …]` | Konstanten A und B der G-β-Beziehung (Faktoren) gegen beide Referenzen, Messungen und XFOIL |
 | `cargo run --release --features study --example lag_sensitivity [%]` | Einfluss der Konstanten der Schubspannungs-Lag-Gleichung und der Umschlag-Schubspannung auf den Höchstauftrieb |

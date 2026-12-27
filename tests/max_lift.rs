@@ -263,23 +263,31 @@ fn inverted_laminar_section() {
         .map(|p| Point2D::new(p.x, -p.y))
         .collect();
     let inverted = Airfoil::from_points("inverted", mirror).unwrap();
-    let c = OperatingConditions {
+    let strict = |turbulent_closure| OperatingConditions {
         forbid_fallback: true,
-        // Documented with the published constants (`docs/validation.md`)
-        turbulent_closure: TurbulentClosure::Published,
+        turbulent_closure,
         ..cond(8e6)
     };
-    let a = Polar::sweep_alpha(&upright, &c, 4.0, -2.0, 2.0).unwrap();
-    let b = Polar::sweep_alpha(&inverted, &c, -4.0, 2.0, 2.0).unwrap();
-    for (p, q) in a.rows.iter().zip(&b.rows) {
-        assert!(
-            (p.cl + q.cl).abs() < 0.005,
-            "{}: {} {}",
-            p.alpha,
-            p.cl,
-            q.cl
-        );
+    // The default closure has no strict solution at -2 deg (`docs/validation.md`)
+    for (closure, last) in [
+        (TurbulentClosure::Published, -2.0),
+        (TurbulentClosure::default(), 0.0),
+    ] {
+        let c = strict(closure);
+        let a = Polar::sweep_alpha(&upright, &c, 4.0, last, 2.0).unwrap();
+        let b = Polar::sweep_alpha(&inverted, &c, -4.0, -last, 2.0).unwrap();
+        for (p, q) in a.rows.iter().zip(&b.rows) {
+            assert!(
+                (p.cl + q.cl).abs() < 0.005,
+                "{closure:?} {}: {} {}",
+                p.alpha,
+                p.cl,
+                q.cl
+            );
+        }
     }
+    // Documented with the published constants (`docs/validation.md`)
+    let c = strict(TurbulentClosure::Published);
     let s = PanelSolver::new(upright).unwrap();
     let end = find_max_lift(&s, &c, &MaxLiftSearch::minimum()).unwrap();
     let last = end.best.unwrap();
