@@ -30,7 +30,9 @@ Sie rechnen die Tabellen unter [Höchstauftrieb](validation.md#höchstauftrieb-b
 | `cargo run --release --features study --example closure_reference [A,B …]` | Konstanten A und B der G-β-Beziehung (Faktoren) gegen beide Referenzen, Messungen und XFOIL |
 | `cargo run --release --features study --example lag_sensitivity [%]` | Einfluss der Konstanten der Schubspannungs-Lag-Gleichung und der Umschlag-Schubspannung auf den Höchstauftrieb |
 | `cargo run --release --example nlf_inverted [Re …]` | NLF(1)-0215F von +8 bis −14°, aufrecht und gespiegelt, 160/240/320 Panels (etwa 6 min) |
-| `cargo run --release --example multi_measured [0–2 \| all] [Panels] [free]` | NLR 7301, GA(W)-1 und 30P30N gegen die Messdaten |
+| `cargo run --release --example paneling_study [Eckenradius]` | Reibungsfreie Beiwerte und Drücke über die Panelzahl, beide Panelierungen |
+| `cargo run --release --example check_contours DATEI…` | Fehler in Mehrelement-Konturen: doppelte Punkte, Kreuzungen, Ecken, Knicke |
+| `cargo run --release --example multi_measured [0–2 \| all] [Panels] [free] [adapted] [closed]` | NLR 7301, GA(W)-1 und 30P30N gegen die Messdaten |
 | `cargo run --release --features study --example wake_study` | Auftrieb über dem reibungsfreien Wert: Panelzahl, Nachlauflänge |
 | `cargo run --release --example flap_benchmark [full \| changes \| quick] [Profil \| all] [Datei.csv]` | Konvergenz von Klappenprofilen (`quick` wenige Minuten, `changes` und `full` Stunden) |
 

@@ -418,6 +418,19 @@ Hinterkantenwerte (Massenerhaltung).
     kürzer als ein Panel) oder am Staupunkt der Klappennase; der Newton-Schritt wird dort auf
     wenige Prozent begrenzt.
 
+  Nachtrag 13 (Konturen und örtliche Auflösung):
+  - `docs/validation.md` (Konturen und Panelierung). Umströmte stumpfe Hinterkanten behoben,
+    Panelierung nach örtlichen Kriterien als Option (`repanel_adapted`), Standard unverändert.
+  - Kriterien im schnellen Teil des Benchmarks variiert (vier Profile, 32 Punkte, höchstens 400
+    Iterationen; ein Kriterium geändert, sonst längstes Panel 0,03): Kanten 17, Kriterien 14,
+    längstes Panel 0,015: 17, Drehung 3°: 16, Hinterkante 0,01: 16, Wachstum 0,3: 14; Ecke 0,004 und
+    Spaltanteil 1 zusammen ändern hier nichts. Die
+    Unterschiede sind bei 32 Punkten kaum mehr als Streuung. Gewählt ist 0,02 als Mittelweg:
+    0,03 war reibungsfrei genauer, 0,015 konvergierte besser.
+  - Blechende 0,002 Tiefen dick statt ohne Dicke, bisherige Panelierung, höchstens 3000
+    Iterationen: NLF Fowler 30 % 1 statt 3 + 1, NACA 4415 Fowler 30 % 3 statt 6 + 2 von je 8
+    Punkten. Die fehlende Dicke ist also nicht die Ursache der fehlenden Lösungen.
+
   Im Bereich anliegender Strömung ist Newton genauer, bei hohen Anstellwinkeln schlechter
   (zu frühe Ablösung, nicht konvergierte Punkte), deshalb bleibt der bisherige Löser
   Standard. Offen: hohe Anstellwinkel; nicht konvergierte Punkte bei negativen Winkeln

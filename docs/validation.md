@@ -17,7 +17,8 @@ cargo test --release
 | `tests/multi_element.rs` | Reibungsfreies Mehrelement-Verfahren gegen die exakte Zwei-Element-Lösung von Williams (ARC R&M 3717, 1973): CL je Element und Cp |
 | `src/multi.rs` (Modultests `viscous_*`) | Viskose Mehrelement-Kopplung: weit entfernte Elemente gegen das Einzelprofil, Tandem bei 160/240/320 Panels, Spaltklappe 10° (Konvergenz, CL unter dem reibungsfreien Wert) |
 | `tests/max_lift.rs` | Suche nach dem Höchstauftrieb gegen Polaren in 0,25°-Schritten; dokumentierter Höchstauftrieb bei Re = 6·10⁶, Standard und empirische Schließung; Stufe `upwind-energy` gegen 320 Panels; NLF(1)-0215F aufrecht gegen gespiegelt |
-| `tests/multi_measured.rs` | NLR 7301 mit Klappe gegen Messung (CL, CM, Cp); Widerspruch zwischen Geometrie und Messung beim GA(W)-1; Auftrieb über dem reibungsfreien Wert |
+| `tests/paneling.rs` | Panelierung nach örtlichen Kriterien (Williams, 30P30N, Panelzahl, Ecken, Wachstum), geöffnete stumpfe Hinterkanten, Prüfung und Reparatur der Konturen |
+| `tests/multi_measured.rs` | NLR 7301 mit Klappe gegen Messung (CL, CM, Cp); reibungsfreier Auftrieb der GA(W)-1-Datei zur Messung passend; Auftrieb über dem reibungsfreien Wert |
 | `tests/trailing_edge.rs` | Intern geöffnete scharfe Hinterkante gegen ein bereits glatt geöffnetes Profil (Cl auf 1 %) |
 | `tests/mesh_independence.rs` | Grobe UIUC-Koordinaten (GA(W)-1, GU25, NLF(1)-0215F u. a.): Cl mit 160 und 240 Panels innerhalb 3 %, viskoser Auftriebsverlust nie negativ |
 
@@ -194,6 +195,44 @@ Cp an den Tabellenpunkten im Median auf 0,003 genau; größere Abweichungen nur 
 
 *Williams-Konfigurationen A (Klappe 30°) und B (Klappe 10°): Geometrie, Druckverteilung je Element bei α = 0° und Auftrieb je Element über α, rustfoil (Linien) gegen die exakte Lösung (Symbole) (`uv run tools/plot_multi.py`).*
 
+### Konturen und Panelierung
+
+`cargo run --release --example paneling_study` (reibungsfrei), `--example check_contours DATEI…` (Konturfehler).
+
+**Stumpfe Hinterkante in der geschlossenen Kontur (behobener Fehler).** Die Dateien des GA(W)-1 und des 30P30N führen die Klappenkontur über die stumpfe Hinterkante (Höhe 0,0073 und 0,0059 Tiefen) geschlossen herum. Bisher galt die Hinterkantenfläche als umströmte Oberfläche: Kutta-Bedingung nur an einer Ecke, die Strömung lief um die andere herum. Die unabhängige Rechnung mit `tools/hess_smith.py` hatte denselben Fehler, weil sie dieselben Punkte benutzt, und bestätigte deshalb den falschen Wert. `MultiAirfoil::from_contours` öffnet solche Konturen jetzt; scharfe Hinterkanten bleiben, wie sie sind.
+
+| CL reibungsfrei, α = 0° | geschlossen (bisher) | geöffnet | unabhängig, geöffnet | Klappe hinten zugespitzt: rustfoil / unabhängig |
+| :--- | :---: | :---: | :---: | :---: |
+| GA(W)-1, Klappe 20° | 1,38 | 2,13 | 2,06 | 2,10 / 2,08 |
+| 30P30N | 1,81…2,30 | 2,77 | 2,63 | 2,73 / 2,68 |
+| NLR 7301 (scharf) | 1,82 | 1,82 | 1,81 | – |
+
+(Unabhängiges Verfahren auf 1400 bzw. 1000 rustfoil-Panels.) Bei der zugespitzten Klappe stimmen beide Verfahren auf 1,2 und 1,9 % überein; der Rest bis 5 % bei offener Hinterkante gehört zur Behandlung der Hinterkante, die beide verschieden lösen.
+
+**Panelierung nach örtlichen Kriterien** (`MultiAirfoil::repanel_adapted`, `PanelCriteria`): Panellänge höchstens 6° Drehung der Kontur, 0,02 Elementtiefen, die Hälfte des Abstands zum Nachbarelement, an Ecken 0,002, an der Hinterkante 0,006, Wachstum höchstens 0,15 je Länge; ein gemeinsamer Faktor stellt die verlangte Panelzahl ein. Ecken bleiben Knoten, und die Splines enden dort (bisher schwang ein Spline über die Ecke, und die Ecke wurde abgeschnitten). `repanel_to_accuracy` erhöht die Panelzahl, bis sich CL jedes Elements um höchstens die Toleranz ändert. Vergleich mit gleicher Panelzahl, Knick- und Kantenpanels wie bisher („Kanten“) gegen „Kriterien“; ΔCp ist die Abweichung an den Punkten der Datei von 1400 Panels nach Kriterien (Median / 95 %), die der neuen Verteilung also eher schmeichelt:
+
+| Fall | Panels | CL Kanten | CL Kriterien | ΔCp Kanten | ΔCp Kriterien |
+| :--- | :---: | :---: | :---: | :---: | :---: |
+| Williams A, 0° (exakt 3,739) | 220 | 3,726 | 3,732 | 0,006 / 0,09 | 0,004 / 0,09 |
+| | 658 | 3,736 | 3,736 | 0,001 / 0,02 | 0,001 / 0,02 |
+| Williams B, 0° (exakt 2,029) | 218 | 2,020 | 2,024 | 0,003 / 0,03 | 0,002 / 0,02 |
+| NLR 7301, 6° | 302 | 2,655 | 2,658 | 0,003 / 0,02 | 0,001 / 0,01 |
+| | 1214 | 2,659 | 2,660 | 0,000 / 0,00 | 0,000 / 0,00 |
+| GA(W)-1, 0° | 300 | 2,120 | 2,125 | 0,004 / 0,08 | 0,002 / 0,02 |
+| | 1200 | 2,127 | 2,128 | 0,000 / 0,01 | 0,000 / 0,00 |
+| 30P30N, 0° | 220 | 2,759 | 2,748 | 0,033 / 0,23 | 0,014 / 0,18 |
+| | 312 | 2,762 | 2,759 | 0,029 / 0,17 | 0,008 / 0,09 |
+| | 614 | 2,702 | 2,766 | 0,028 / 0,09 | 0,003 / 0,03 |
+| | 1232 | 2,752 | 2,769 | 0,026 / 0,06 | 0,000 / 0,01 |
+| NLF mit offener Aussparung, ohne Klappe | 144 | 0,267 | 0,263 | 0,007 / 0,34 | 0,003 / 0,03 |
+| | 864 | 0,258 | 0,265 | 0,003 / 0,08 | 0,000 / 0,00 |
+
+Ohne Ecken ist der Gewinn klein. Mit Ecken läuft CL mit der bisherigen Verteilung bis 1230 Panels nicht zusammen, mit den Kriterien steigt es gleichmäßig (30P30N 0,4 % unter dem Endwert bei 312 Panels). An einer scharfen, konvexen Ecke bleibt der reibungsfreie Druck selbst unbestimmt (Geschwindigkeit unendlich).
+
+**Kleine Änderungen der Kontur** wirken reibungsfrei kaum: Änderungen von 0,0001 Tiefen streuen CL der sieben Benchmark-Fälle bei 10 und 20° Klappe um höchstens 0,002. Ecken mit 0,0005…0,01 Tiefen gerundet (`with_rounded_corners`): 30P30N 2,765…2,772 statt 2,767. Aussparung geschlossen (Anlegepunkt 0,3 / 0,5 / 0,7): 2,765 / 2,764 / 2,762. Die Empfindlichkeit im Benchmark entsteht also erst in der Kopplung.
+
+**Blechenden der konstruierten Fowler-Klappen**: Ober- und Unterseite der Hauptflügel in `tests/data/multi/flaps/` fallen am Ende zusammen (Dicke unter 0,0001 Tiefen auf den letzten 0,5…5 % der Tiefe) und kreuzen sich bei den offenen Aussparungen mehrfach. `Airfoil::with_thick_trailing_edge(0.002)` stellt eine Mindestdicke her; CL reibungsfrei steigt dadurch um 0,01. Der Benchmark rechnet weiter mit den ursprünglichen Konturen, die reparierten mit `lip=0.002`.
+
 ### Viskos (experimentell)
 
 Konvergenz und Plausibilität, Re = 10⁶, Ncrit = 9 (Vergleich mit Messungen weiter unten).
@@ -247,6 +286,30 @@ Von den 568 Punkten ohne Lösung scheitern 399 in allen Stufen der Kaskade; 169 
 
 Die Tabellen entstanden, bevor die Fortsetzung von α = 0 vor die Märsche gestellt wurde (Nachtrag 11 in [Newton-Kopplung](newton_coupling.md)). `changes` wurde danach vollständig wiederholt, `full` nur in 48 Punkten (320 Panels, 5 und 20°, Re = 10⁶ und 9·10⁶, nur Fälle ohne Lösung bei α = 0, wo die Reihenfolge wirken kann): alle Beiwerte gleich (fünf Nachkommastellen in CL); die Iterationszahl weicht bei 54 von 576 und 13 von 48 Punkten ab.
 
+**Panelierung nach Kriterien im Benchmark** (`mesh`: 10 und 20° Klappe, Re = 2,5·10⁶, α = −4…8°, 160 / 240 / 320 / 400 Panels je Tiefe, höchstens 600 Iterationen je Punkt; gleiche Panelzahl in beiden Verteilungen; gezählt sind nur Lösungen der vollen Gleichungen):
+
+| Profil | konvergiert Kanten → Kriterien (von 32) | mit allen vier Panelzahlen (von 8 Betriebspunkten) |
+| :--- | :---: | :---: |
+| NACA 2412 + 0012-Klappe | 28 → 31 | 4 → 7 |
+| NLF + 0012-Klappe | 30 → 32 | 6 → 8 |
+| NLF, Fowler 25 % | 16 → 18 | 2 → 2 |
+| NLF, Fowler 25 %, Aussparung geschlossen | 19 → 19 | 2 → 2 |
+| NACA 4415, Fowler 30 % | 9 → 5 | 1 → 1 |
+| **zusammen** | **102 → 105 von 160** | **15 → 20 von 40** |
+
+An den 13 Betriebspunkten, die mit beiden Verteilungen und allen Panelzahlen konvergieren, sinkt die Streuung von CL über die Panelzahl im Median von 0,0026 auf 0,0012 (Mittel 0,0045 auf 0,0016). Iterationen 43 100 gegen 43 800; Rechenzeit 683 gegen 995 s, auf einem stark belasteten Rechner nacheinander gemessen und deshalb nur ein Anhalt.
+
+Dasselbe für die Konturänderungen (`changes`, 240 Panels, höchstens 600 Iterationen; NACA 2412 + 0012-Klappe, NLF Fowler 25 %, NACA 4415 Fowler 30 %; je Winkel 96 Punkte, 24 Betriebspunkte):
+
+| Klappe | konvergiert Kanten → Kriterien | alle vier Konturen | nur ein Teil der Konturen |
+| :---: | :---: | :---: | :---: |
+| 10° | 68 → 67 | 14 → 15 | 5 → 4 |
+| 20° | 49 → 58 | 10 → 14 | 3 → 1 |
+| 30° | 36 → 9 | 7 → 0 | 3 → 5 |
+| **alle** | **153 → 134 von 288** | **31 → 29 von 72** | **11 → 10** |
+
+Wo alle vier Konturen mit beiden Verteilungen konvergieren (21 Betriebspunkte), sinkt die mittlere Streuung von CL von 0,0053 auf 0,0013, und kein Fall liegt mehr über 0,02 (bisher zwei). Bei 30° Klappe ist die neue Verteilung aber deutlich schlechter; die Ursache ist nicht untersucht. Sie ist deshalb eine Option; Standard der viskosen Rechnung bleibt `repanel_for_coupling`. **Die Abhängigkeit der Konvergenz von Konturänderungen ist damit nicht behoben.** Nicht gerechnet: `full`, höhere Grenzen des Aufwands, die übrigen Profile mit `changes`.
+
 ### Gegen Windkanalmessungen
 
 `cargo run --release --example multi_measured`; Daten in `tests/data/multi/measured/` (digitalisiert, CL ±0,03…0,05, Cp ±0,05), Bezug eingefahrene Tiefe. Je Punkt höchstens 3000 Iterationen; was mehr braucht, zählt als nicht konvergiert.
@@ -254,7 +317,7 @@ Die Tabellen entstanden, bevor die Fortsetzung von α = 0 vor die Märsche geste
 | Fall | konvergierte Winkel (160 / 240 / 320 Panels) | Ergebnis |
 | :--- | :---: | :--- |
 | NLR 7301, Klappe 20°, Re = 2,51·10⁶ | 11 / 17 / 17 von 17 | siehe unten; mit 160 Panels erreichen 1, 2, 3° und 14…16° die Aufwandsgrenze (vor den quasi-simultanen Märschen gaben 1, 2, 3° eine Lösung mit veränderter Schließung) |
-| GA(W)-1, Fowler-Klappe 20°, Re = 2,2·10⁶ | 0 / 0 / 0 von 6 | keine viskose Lösung; Geometrie und Messung widersprechen sich |
+| GA(W)-1, Fowler-Klappe 20°, Re = 2,2·10⁶ | 0 / 0 / 0 von 6 | keine viskose Lösung (die Zahlen stammen aus der Zeit vor der Korrektur der Hinterkante, danach nur eine Auswahl geprüft, siehe unten) |
 | 30P30N, Re = 9·10⁶ | 0 / 0 / 0 von 21 | keine viskose Lösung |
 
 **NLR 7301** (240 Panels):
@@ -280,6 +343,6 @@ Cp gerechnet − gemessen (Median des Betrags, viskos / reibungsfrei):
 
 Die Klappe stimmt bei 6° innerhalb der Ablesegenauigkeit, der Überschuss sitzt am Hauptflügel. Der Umschlag am Hauptflügel oben liegt bei x = 0,037 (gemessen 0,027…0,040), unten bei 0,696 (0,635…0,675), an der Klappe bei 1,105 (1,063…1,081). Momentenbezug: ΔCM bleibt zwischen −0,023 und −0,030, während CL von 1,6 auf 3,0 steigt (0 bis 11,1°); ein um Δx verschobener Bezugspunkt ergäbe eine Änderung um Δx·ΔCL. Die Annahme c/4 ist damit auf etwa 1 % der Tiefe gestützt, aber nicht belegt. Ob die fehlenden konfluenten Grenzschichten den Überschuss verursachen, zeigen diese Zahlen nicht; ein Überschuss ähnlicher Größe besteht auch beim NACA 0012 ohne Klappe.
 
-**GA(W)-1**: Der gemessene Auftrieb (1,80 bei 0°, 2,98 bei 10°; aus den Drücken 1,95 und 3,18) liegt weit **über** dem reibungsfreien Auftrieb der Koordinatendatei (1,36 und 2,8). Ein unabhängiges Panelverfahren (`tools/hess_smith.py`; an den Williams-Fällen oben 0,6 und 0,8 % unter dem exakten Auftrieb) gibt 1,40 und 2,80, mit gerade verkleideter Aussparung 1,38 und 2,79. Rechenfehler und die rekonstruierte Aussparung scheiden damit als Ursache aus; Klappenstellung oder Zuordnung der Messung passen nicht zur Datei. Die Datei für 30° ergäbe reibungsfrei 2,13…2,17 bei 0°, was zur Messung passen würde. Bis das am Bericht geklärt ist, taugt der Fall nicht zur Prüfung. Die viskose Rechnung konvergiert auch mit freiem Umschlag und verkleideter Aussparung nicht (240 Panels, α = 0; 2,5; 5; 10°).
+**GA(W)-1**: Der frühere Widerspruch (Messung 0,4 über dem reibungsfreien Auftrieb der Datei) war ein Fehler der Rechnung, nicht der Daten: die stumpfe Hinterkante der Klappe wurde als Oberfläche umströmt (siehe [Konturen und Panelierung](#konturen-und-panelierung)). Jetzt ist CL reibungsfrei (M = 0) 2,13 bei 0° und 3,49 bei 10°, gemessen 1,80 und 2,98 (85 %), aus den Drücken 1,95 und 3,18. Die Klappenstellung der Datei stimmt mit dem Bericht überein: Koordinaten (Fig. 1 und 2 stichprobenweise) und Drehpunkt für 20° (Fig. 3: x = 0,920, z = −0,049, eingefahren 0,730, −0,040; Drehung aus der eingefahrenen Lage). Die Zuordnung der abgelesenen Polare zu 20° stützen die Normalkraftbeiwerte in Fig. 31 (1,63 + 0,32 bei 0°). Viskos (freier Umschlag statt des Stolperbands der Messung, α = 0, 4, 8°, 240 und 320 Panels, höchstens 800 Iterationen je Punkt) konvergieren 2 von 24 Rechnungen, beide bei 0° mit 320 Panels und geschlossener Aussparung: CL 2,00 (Panels nach Kriterien) und 1,95 (Kanten) gegen 1,80 und 1,95 der Messung. Das sind die ersten viskosen Lösungen des Falls, aber keine Validierung: mit 240 Panels gibt es keine, und die beiden Werte unterscheiden sich um 0,05.
 
-**30P30N**: Newton scheitert an jedem Winkel, mit divergierenden Zuständen (alle Stufen zusammen 130…1540 Iterationen mit 160 und 240 Panels, 720…2410 mit 320). Schon die reibungsfreie Lösung ist auf der Panelierung der viskosen Rechnung nicht netzunabhängig: CL bei 0° 2,30 / 1,99 / 1,81 mit 160 / 240 / 320 Panels, gegen 2,13 mit dem unabhängigen Verfahren auf den Punkten der Datei. Die Panels sind nur an Vorder- und Hinterkante verdichtet, nicht an den Ecken der Aussparungen. Das ist vor einer viskosen Auswertung zu beheben.
+**30P30N**: Der reibungsfreie Auftrieb ist nach der Korrektur der Klappenhinterkante und mit der Panelierung nach Kriterien netzunabhängig (2,77 bei 0°, M = 0; früher 2,30 / 1,99 / 1,81 mit 160 / 240 / 320 Panels und 2,13 mit dem unabhängigen Verfahren, alle mit der falsch umströmten Hinterkante). Die viskose Rechnung konvergiert trotzdem an keinem geprüften Punkt (0 von 24; α = 0, 4, 8°, 240 und 320 Panels, beide Panelierungen, Aussparungen offen und geschlossen, höchstens 800 Iterationen).

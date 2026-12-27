@@ -1,6 +1,6 @@
 # Windkanal-Messdaten für 2D-Mehrelementprofile
 
-Ausgewertet mit `examples/multi_measured.rs`, NLR 7301 und der Widerspruch beim GA(W)-1 in `tests/multi_measured.rs` (Ergebnisse in `docs/validation.md`). Vor einer Weitergabe außerhalb dieses Repositorys die Herkunfts- und Lizenzhinweise unten beachten; die Geometrie `30p30n.dat` stammt aus einem GPL-3-Repository (Lizenztext in `30P30N_GEOMETRY_LICENSE.txt`).
+Ausgewertet mit `examples/multi_measured.rs`, NLR 7301 und der reibungsfreie Auftrieb des GA(W)-1 in `tests/multi_measured.rs` (Ergebnisse in `docs/validation.md`). Vor einer Weitergabe außerhalb dieses Repositorys die Herkunfts- und Lizenzhinweise unten beachten; die Geometrie `30p30n.dat` stammt aus einem GPL-3-Repository (Lizenztext in `30P30N_GEOMETRY_LICENSE.txt`).
 
 Alle Messwerte sind **aus Plots digitalisiert**, wenn nichts anderes steht. In keiner der Quellen gibt es frei verfügbare Messwerttabellen. Die Genauigkeitsangaben sind meine Abschätzungen aus der Digitalisierung (Pixelauflösung, Achsenkalibrierung). Die Messunsicherheit des Experiments kommt on top.
 
@@ -95,6 +95,7 @@ Die Slat-Unterseite enthält nur die Außenhaut vor dem Cusp (x ≤ −0,05). Di
 - NLR 7301 mit 1,3-%-Spalt (Geometrie nicht frei verfügbar).
 - NACA 23012 / Clark Y / NACA 4412 mit Spaltklappe (Priorität 4, nicht angegangen).
 - AGARD A2 (Moir/BAC, Slat + Klappe, Re = 3,5e6) wurde als weiterer Mehrelement-Datensatz identifiziert, aber nicht ausgewertet.
+- Die Klappenkonturen des GA(W)-1 und des 30P30N enthalten die stumpfe Hinterkante als letztes Segment; `MultiAirfoil` öffnet sie beim Lesen. Eigene Programme müssen das auch tun.
 - GA(W)-1: CD/CM, Cp für eingefahren und 40°.
 
 ## Verwendete Quellen (Zusammenfassung)
