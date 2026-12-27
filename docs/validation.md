@@ -100,12 +100,12 @@ Einfluss der Konstanten (`lag_sensitivity`, 160 Panels, M = 0), Änderung des H�
 | Konstante | 0012 | 0009 | 2412 | 4412 | 4415 | CD bei 4° |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
 | K −20 % / +20 % | −2 / +1 % | 0 / +2 %¹ | −3 / +2 % | −3 / +2 % | −4 / +3 % | ±0,4 % |
-| A −20 % / +20 % | +8 %¹ / −14 % | ¹ / −11 % | +10 %¹ / −14 % | +19 / −15 % | +20 / −16 % | +8 … +10 / −9 … −7 % |
-| B −20 % / +20 % | +5 %¹ / −6 % | ¹ / −4 % | +4 / −6 % | +6 / −7 % | +9 / −8 % | +1 / −1 % |
+| A −20 % / +20 % | +21 %¹ / −14 % | +20 %¹ / −11 % | +20 / −14 % | +19 / −15 % | +20 / −16 % | +8 … +10 / −9 … −7 % |
+| B −20 % / +20 % | +10 %¹ / −6 % | +6 %¹ / −4 % | +4 / −6 % | +6 / −7 % | +9 / −8 % | +1 / −1 % |
 | C −20 % / +20 % | 0 / 0 % | 0 / 0 % | 0 / 0 % | 0 / 0 % | 0 / 0 % | ±0,4 % |
-| Umschlag-Schubspannung −20 % / +20 % | +0,3 / −0,3 % | +0,6 % / ¹ | +0,2 / −0,1 % | 0 / 0 % | 0 / 0 % | 0 % |
+| Umschlag-Schubspannung −20 % / +20 % | +0,3 / −0,3 % | +0,6 / −0,6 % | +0,2 / −0,1 % | 0 / 0 % | 0 / 0 % | 0 % |
 
-¹ Suche nicht zwischen zwei fallenden Ästen abgeschlossen oder bester Punkt mit veränderter Schließung (kein verlässlicher Wert; ohne Zahl: Ende schon bei 10,5…10,75°, kein Maximum).
+¹ Suche nicht zwischen zwei fallenden Ästen abgeschlossen oder bester Punkt mit veränderter Schließung oder Diskretisierung (kein verlässlicher Wert). Mit der Stufe `upwind-energy` neu gerechnet; vorher endete die Suche bei NACA 0009 zum Teil schon bei 10,5…10,75°.
 
 Was die Zahlen stützen und was sie ausschließen:
 
@@ -145,10 +145,11 @@ Beide Referenzen (`closure_reference`, 160 Panels; RMS, in Klammern der Mittelwe
 | XFOIL, Re 10⁶, \|α\| ≤ 8° | ΔCL / ΔCD | 0,007 / 1,6 % | 0,010 / 2,6 % | 0,012 / 3,1 % | 0,015 / 3,7 % | 0,011 / 4,0 % |
 | XFOIL, Re 10⁶, 10…16° | ΔCL | 0,041 | 0,126 | **0,175** | 0,225 | 0,144 |
 
-- **Gestützt**: Bei Re = 6·10⁶ trifft die Option den Höchstauftrieb der vier Profile auf 2,3 % im Mittel und 5,3 % im Einzelnen, auch bei den zurückgehaltenen, unabhängig von der Panelzahl. Der Widerstand in anliegender Strömung ändert sich dort um etwa 1 %.
+- **Gestützt**: Bei Re = 6·10⁶ trifft die Option den Höchstauftrieb der vier Profile auf 2,3 % im Mittel und 5,3 % im Einzelnen, auch bei den zurückgehaltenen, unabhängig von der Panelzahl. Der Widerstand in anliegender Strömung ändert sich dort um etwa 1 %. Der Auftrieb sinkt aber schon vor dem Maximum: NACA 4412 bei 12° von 1,667 auf 1,552; ob das richtig ist, lässt sich nur am NACA 0012 prüfen, für die anderen Profile fehlt die gemessene Kurve.
 - **Nicht gestützt: eine Änderung des Standards.** Bei Re unter 5·10⁵ verschlechtert dieselbe Konstante den gemessenen Widerstand deutlich, und XFOIL widerspricht ihr bei Re = 10⁶ nahe dem Abriss um 0,17 in CL. Eine Konstante passt nicht für beide Bereiche; für eine Abhängigkeit von der Reynoldszahl fehlen Messungen zwischen 5·10⁵ und 6·10⁶.
 - **Nicht für Klappenprofile**: NLR 7301 mit Klappe (240 Panels) erreicht damit höchstens CL 2,98 bei 10,1° (Messung 3,19 bei 14,1°, Standard 3,26 bei 12,1°); in anliegender Strömung (0…6°) ändert sich fast nichts (−0,01…−0,02 von +0,10…+0,13).
 - Der plötzliche Abriss fehlt weiterhin. Drei der vier Höchstwerte sind aus Diagrammen abgelesen und nicht am Bericht nachgeprüft; damit steht und fällt die Anpassung.
+- **Beim NACA 0012 ist der Treffer zum Teil ein Ausgleich zweier Fehler**: bei M = 0,15 wie im Windkanal liegt CL mit der Option in anliegender Strömung weiter um 5–7 % über der Messung (4…10°), nähert sich ihr aber zum Maximum hin (+4 % bei 14,2°, +1,3 % bei 17,1°; Höchstwert 1,636, +1,6 %, Standard 1,802, +11,9 %). Die Option korrigiert also die Ablösung, nicht den Auftriebsanstieg.
 
 ### Suche nach dem Höchstauftrieb
 

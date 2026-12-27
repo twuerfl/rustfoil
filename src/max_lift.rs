@@ -35,8 +35,8 @@ pub struct MaxLiftSearch {
     /// Use the results of the displacement-body coupling where Newton fails. Default `false`:
     /// they count as points without a solution, as the jump between the two modes (0.1 in
     /// lift for NLF(1)-0215F at Re 8e6) can look like a maximum. Newton solutions with a
-    /// modified discretization or closure are always used, unless `OperatingConditions::forbid_fallback` is
-    /// set; `info` of the best point tells.
+    /// modified discretization or closure are always used, unless
+    /// `OperatingConditions::forbid_fallback` is set; `info` of the best point tells.
     pub accept_displacement_body: bool,
 }
 
@@ -70,7 +70,8 @@ impl MaxLiftSearch {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum MaxLiftStatus {
     /// The lift falls on both sides of the best point. A fall behind it that is seen only at
-    /// points with a modified discretization or closure does not count, unless the best point is such a point itself.
+    /// points with a modified discretization or closure does not count, unless the best point
+    /// is such a point itself.
     Found,
     /// The lift was still rising at the last incidence with an accepted solution; behind it
     /// the solver found none (or only modified ones, `PointStatus::is_modified`). The best point is a
@@ -195,7 +196,7 @@ fn find(
             lower = 0;
             continue;
         }
-        // The modified closure can lose lift where the actual equations do not (by 0.06 for
+        // Modified equations can lose lift where the actual ones do not (by 0.06 for
         // NLF(1)-0215F at Re 4.5e6, -14 deg, 320 panels): such a fall needs confirmation,
         // and the next point starts from the state before it
         let jump = modified(p.result.info.status)

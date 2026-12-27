@@ -56,7 +56,8 @@ enum CliFormat {
 #[derive(Args, Clone, Copy, Debug)]
 struct SolutionLimits {
     /// Accept Newton solutions of the actual equations only: no displacement-body result and
-    /// no modified discretization or closure for points that do not converge (their coefficients are NaN)
+    /// no modified discretization or closure for points that do not converge (their
+    /// coefficients are NaN)
     #[arg(long)]
     no_fallback: bool,
 

@@ -4,7 +4,8 @@
 //! output: maximum lift of five sections at Re 6e6, NACA 0012 of TM 4074, the 22 measured
 //! data sets in the attached range, and the four XFOIL polars at Re 1e6.
 //! `cargo run --release --features study --example closure_reference [A,B ...]` with factors
-//! on A and B (default: a few changes). A measurement, not a calibration.
+//! on A and B (default: the table of `docs/validation.md`, about 15 min). The factor of
+//! `TurbulentClosure::MaxLiftHighRe` was chosen from this output, with the two fit sections only.
 
 #[path = "common/measured.rs"]
 mod measured;
@@ -142,7 +143,7 @@ fn main() {
         })
         .collect();
     if variants.is_empty() {
-        variants = vec![(1.0, 1.0), (1.0, 1.2), (1.0, 1.4), (1.05, 1.0), (1.1, 1.0)];
+        variants = vec![(1.0, 1.0), (1.0, 1.2), (1.0, 1.3), (1.0, 1.4), (1.1, 1.0)];
     }
     println!("* no maximum between two falls of the lift, or a modified solution");
     for (fa, fb) in variants {

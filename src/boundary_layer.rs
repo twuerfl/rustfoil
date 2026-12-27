@@ -183,8 +183,9 @@ pub struct OperatingConditions {
     #[serde(default)]
     pub max_total_iterations: Option<usize>,
     /// Newton mode: accept only solutions of the equations asked for. Neither the
-    /// displacement-body result nor a modified discretization or closure is returned then; a point that
-    /// does not converge has the status `PointStatus::NotConverged` and NaN coefficients.
+    /// displacement-body result nor a modified discretization or closure is returned then; a
+    /// point that does not converge has the status `PointStatus::NotConverged` and NaN
+    /// coefficients.
     /// The stages of the cascade that end at the actual equations remain.
     #[serde(default)]
     pub forbid_fallback: bool,

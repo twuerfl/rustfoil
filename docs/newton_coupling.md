@@ -440,9 +440,24 @@ Hinterkantenwerte (Massenerhaltung).
     Status `modified-discretization`. Punkte, die vorher konvergierten, sind unverändert (fünf
     Polaren verglichen, alle Ausgaben gleich); in Polaren kann ein Punkt hinter einem geänderten
     einen anderen Startwert und damit in seltenen Fällen ein anderes Ergebnis haben.
-  - Wirkung, 441 Einzelpunkte (NACA 0006 bis 4415, Re 3, 6, 9·10⁶, 160 Panels, α = −16…−6° und 10…19°):
+  - Wirkung, 441 Einzelpunkte (NACA 0006, 0009, 0012, 2412, 4412, 4415, 23012; Re 3, 6, 9·10⁶,
+    160 Panels, α = −16…−6° und 10…19°):
     `hybrid` 31 → 19, halbierte Schubspannung 45 → 5, neue Stufe 52. NLF(1)-0215F bei negativem
     Auftrieb: `docs/validation.md`.
+  - Gegenprobe an denselben Einzelpunkten: 49 der 52 Punkte der neuen Stufe haben mit 320 Panels
+    eine Lösung des eigentlichen Schemas. Median der Abweichung davon, vorher → jetzt:
+
+    | vorher | \|α\| | Punkte | ΔCL | ΔCD | CL jetzt näher |
+    | :--- | :---: | :---: | :---: | :---: | :---: |
+    | halbierte Schubspannung | ≤ 14° | 19 | 0,0037 → 0,0010 | 5,7 → 0,9 % | 15 |
+    | `hybrid` | ≤ 14° | 10 | 0,0163 → 0,0009 | 10,7 → 1,8 % | 10 |
+    | halbierte Schubspannung | > 14° | 18 | 0,020 → 0,012 | 9,2 → 3,9 % | 11 |
+    | `hybrid` | > 14° | 2 | 0,087 → 0,027 | 8,9 → 4,7 % | 2 |
+
+    Zum Vergleich: Punkte ohne Rückfall weichen bis 14° zwischen 160 und 320 Panels im Median um
+    0,0008 in CL ab. Schlechter als vorher ist die Stufe bei NACA 0009, 18°, Re 6·10⁶ (CL 0,113
+    statt 0,053 daneben) und 16°, Re 3·10⁶ (0,092 statt 0,060), bei NACA 2412, 18°, Re 9·10⁶
+    (0,052 statt 0,015) und im CD der NACA 0006, 11°, Re 6·10⁶ (23 statt 3 %).
   - Güte: Überall eingeschaltet (nur mit Feature `study`) ändert sie CL in 14 Polaren im Median um
     0,0001…0,0006 und CD um 0,1…0,6 %. Nahe und hinter dem Höchstauftrieb sind die Unterschiede
     groß (NACA 0012, Re 6·10⁶, 160 Panels, 20°: 1,757 statt 1,596). Gegen das eigentliche Schema mit
@@ -452,8 +467,8 @@ Hinterkantenwerte (Massenerhaltung).
   - Geprüft und verworfen: (a) von der neuen Lösung aus zum eigentlichen Schema zurück (Anteil
     0,5, dann 0): in zwölf Polaren an keinem Punkt erfolgreich, deshalb hilft die Stufe der
     strengen Rechnung (`forbid_fallback`) nicht; (b) Gewichtung nur bei fallendem H und nicht im
-    Nachlauf: gleich viele gefüllte Punkte (60 von 85 ohne Lösung, 25 Polaren mit höchstens 500 Iterationen je Punkt); (c) nur im Umschlagintervall: füllt 25 statt
-    60 dieser Punkte.
+    Nachlauf: gleich viele gefüllte Punkte (60 von 85 ohne Lösung, 25 Polaren mit höchstens
+    500 Iterationen je Punkt); (c) nur im Umschlagintervall: füllt 25 statt 60 dieser Punkte.
   - Höchstauftrieb: Konstanten A und B gegen Messungen und XFOIL (`closure_reference`, Tabelle in
     `docs/validation.md`). B × 1,3 trifft vier Profile bei Re 6·10⁶, auch die zwei zurückgehaltenen,
     verschlechtert aber den gemessenen Widerstand des E387 bei Re ≤ 4,6·10⁵ von 8 auf 27 %. Daher
