@@ -629,7 +629,7 @@ impl<'a> Cascade<'a> {
         ctau_scale: f64,
         prev: Option<&MultiNewtonState>,
     ) -> Option<Staged> {
-        let p = |t: f64| homotopy_params(re, self.cond.n_crit, t, ctau_scale);
+        let p = |t: f64| homotopy_params(re, self.cond, t, ctau_scale);
         self.solve_point(p(1.0), prev).or_else(|| {
             let (stage, mut sol) = self.solve_point(p(0.0), prev)?;
             for &t in HOMOTOPY_STEPS.iter() {
@@ -657,7 +657,7 @@ impl<'a> Cascade<'a> {
                 // Every step starts from the state at the larger Reynolds number (same
                 // incidence)
                 let step = |r: f64, st: &MultiNewtonState| {
-                    let p = homotopy_params(r, self.cond.n_crit, 1.0, 1.0);
+                    let p = homotopy_params(r, self.cond, 1.0, 1.0);
                     self.run(self.alpha, p, MultiStart::Previous(st))
                 };
                 re_continuation(
@@ -698,7 +698,7 @@ pub(crate) fn multi_branches(
     alpha_deg: f64,
     cond: &OperatingConditions,
 ) -> Vec<MultiViscousResult> {
-    let p = homotopy_params(cond.reynolds, cond.n_crit, 1.0, 1.0);
+    let p = homotopy_params(cond.reynolds, cond, 1.0, 1.0);
     let mut out: Vec<MultiViscousResult> = Vec::new();
     let (point, _) = multi_point(solver, alpha_deg, cond, None, &Effort::new(cond, None));
     // Not one with the modified closure: those are solutions of other equations

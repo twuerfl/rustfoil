@@ -1,6 +1,6 @@
 # Projektstatus
 
-Stand: 26.12.2026 (Messungen zu Höchstauftrieb, Laminarprofil bei negativem Auftrieb und Mehrelement-Profilen; Suche nach dem Höchstauftrieb).
+Stand: 27.12.2026 (neue Rückfallstufe für Vorderkantenblasen, empirische Schließung für den Höchstauftrieb als Option).
 
 ## Erreicht
 
@@ -11,6 +11,8 @@ Stand: 26.12.2026 (Messungen zu Höchstauftrieb, Laminarprofil bei negativem Auf
 - **Akzeptanzkriterien** erfüllt und als Tests hinterlegt: scharfe gegen offene Hinterkante (Cl 1 %), GA(W)-1/GU25/NLF(1)-0215F mit 160 und 240 Panels (3 %), viskoser Auftriebsverlust nie negativ.
 - **Herkunft der Ergebnisse**: Punkte, Polaren und Mehrelement-Ergebnisse nennen Modus, Kaskadenstufe, Status, letzten Schritt und Gesamtaufwand (`info`); Rückfälle lassen sich verbieten (`forbid_fallback`), der Aufwand je Punkt begrenzen (`max_total_iterations`) und Rechnungen abbrechen (`…_cancellable`). Polaren behalten jeden Winkel als Zeile, ein verfehlter Zielauftrieb wird gemeldet. Tests in `tests/solution_status.rs`.
 - **Machzahl**: kleinster und kritischer Druckbeiwert, größte lokale Machzahl und Status (`mach_check`); Machzahlen über 0,85 werden abgelehnt. Widerstand und Grenzschicht bleiben inkompressibel.
+- **Rückfallstufe `upwind-energy`** (Einzelprofil): stromab gewichtete Energiegleichung, wo Newton in kurzen Vorderkantenblasen scheitert. NLF(1)-0215F bei Re = 8·10⁶ und 160 Panels: vier `hybrid`-Punkte mit 0,11 Fehler in CL durch Lösungen auf der Kurve der feinen Panelierung ersetzt ([Newton-Kopplung](docs/newton_coupling.md), Nachtrag 12).
+- **Option `MaxLiftHighRe`** (`--max-lift-closure`): Höchstauftrieb bei Re = 6·10⁶ für vier Profile auf 5 % (Standard +8…+19 %); empirisch, Standard unverändert.
 - **Suche nach dem Höchstauftrieb** (`find_max_lift`, auch kleinster Auftrieb): findet das Maximum einer 0,25°-Polare und hört dahinter auf; der Status unterscheidet Maximum und Ende der Lösungen. Tests in `tests/max_lift.rs`.
 - **Messprogramme** in `examples/` für alle folgenden Zahlen ([Hilfsskripte](docs/tools.md)).
 - Dokumentation in `README.md` und `docs/` (Verfahren, CLI, Verifikation, Grenzen, Newton-Kopplung, Hilfsskripte); CI auf Linux und Windows.
@@ -45,8 +47,10 @@ Stand: 26.12.2026 (Messungen zu Höchstauftrieb, Laminarprofil bei negativem Auf
 ### Einzelprofil (bekannt, akzeptiert)
 
 8. NACA 0009 mit 15°-Klappe bei α = −4°: Cd etwa 10 % über XFOIL (Ablöseblase am Klappenknick).
-9. Stall: CL bei 10…16° 0,03–0,06 unter XFOIL; NACA 0012 bei Re = 6·10⁶ (Umschlag bei 5 %) konvergiert bis 20° mit Newton (14° nur mit veränderter Schließung), aber CL,max 1,80 bei 18° statt gemessen 1,61 bei 17°, und der Auftrieb fällt danach viel langsamer als gemessen. Höchstauftrieb bei Re = 6·10⁶ für fünf Profile 8…26 % zu hoch. Ausgeschlossen sind Rückfall, Umschlagort, Umschlag-Schubspannung und Panelzahl; gestützt wird ein Anteil der Gleichgewichts-Schubspannung (A, B), beim NACA 0012 besteht aber etwa die Hälfte der Abweichung schon in anliegender Strömung. **Entscheidung nötig**, ob Messung oder XFOIL die Referenz ist, bevor eine Konstante geändert wird. Die Messwerte aus Report 824 sind abgelesene Einzelwerte und am Bericht nachzuprüfen.
-   - NLF(1)-0215F bei negativem Auftrieb: das frühe Ende ist keine Ablösung, sondern das Scheitern von Newton in der Vorderkantenblase der Unterseite. Nächster Schritt: Umschlag-Schubspannung abhängig von Intervalllänge zu Impulsverlustdicke (Empfehlung 5).
+9. Höchstauftrieb bei Re = 6·10⁶ (Empfehlung 2): Standard für NACA 0012, 2412, 4412, 4415 um 8…19 % zu hoch, NACA 0009 um 22…26 %; bei Re = 10⁶ und 10…16° dagegen 0,03–0,06 unter XFOIL. Der plötzliche Abriss fehlt. Ausgeschlossen sind Rückfall, Umschlagort, Umschlag-Schubspannung und Panelzahl. Die Option `MaxLiftHighRe` (Konstante B × 1,3) behebt es bei Re = 6·10⁶, auch an zwei zurückgehaltenen Profilen, verschlechtert aber den Widerstand des E387 bei Re ≤ 4,6·10⁵ (8 → 27 %) und passt nicht für Klappenprofile ([Tabelle](docs/validation.md#empirische-schließung-für-den-höchstauftrieb-option)). **Entscheidung des Eigentümers nötig**: Messung oder XFOIL als Referenz. Nächster Schritt davor: die Höchstwerte aus Report 824 am Bericht nachprüfen und Messreihen mit Abriss bei Re = 10⁶ und 3·10⁶ beschaffen; erst dann lässt sich eine Abhängigkeit von der Reynoldszahl begründen.
+   - NLF(1)-0215F bei negativem Auftrieb (Empfehlung 5): das frühe Ende ist keine Ablösung, sondern das Scheitern von Newton in der Vorderkantenblase der Unterseite. Mit der Stufe `upwind-energy` findet die Suche in fünf von sechs Fällen einen kleinsten Auftrieb, wenn das aufrufende Programm Punkte mit Vorbehalt zulässt; im sechsten (Re = 8·10⁶, 160 Panels) kommt sie bis −0,80 bei −12,75° statt +0,18 bei −4,25°, meldet dort aufrecht aber `NoSolutionBeyond`. **Offen:** Mit `forbid_fallback` endet die Kurve weiterhin früh; der kleinste Auftrieb ist netzabhängig und mit keiner Messung verglichen (NASA TP-1865 nicht vorhanden); bei Re = 8·10⁶, 160 Panels, fehlt −5°. Nächster Schritt: Knoten hinter dem Umschlag verdichten, sodass das Intervall höchstens etwa 2·l lang ist (Nachtrag 12); dann wäre keine geänderte Gewichtung nötig.
+   - Die neue Stufe ist für Mehrelement-Profile nicht eingebaut und nicht geprüft.
+   - `docs/example.png` zeigt bei NACA 0012, 14° noch den Punkt mit veränderter Schließung (CL 0,003 Unterschied); mit `tools/plot_example.py` neu zu erzeugen (matplotlib fehlte).
 10. Rechenzeit: ein Punkt, der die ganze Kaskade durchläuft, braucht 500–4500 Iterationen; die Einflussmatrizen je Winkel zu behalten spart nur 0–5 % ([Newton-Kopplung](docs/newton_coupling.md), Nachtrag 9). Polaren nur zwei Threads (je Richtung sequentiell); weitere Parallelisierung und `--tu` wurden bewusst nicht umgesetzt.
 
 ## Hinweise zur Weiterarbeit

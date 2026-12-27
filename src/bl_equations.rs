@@ -22,6 +22,7 @@
 
 #![allow(clippy::needless_range_loop)] // index form is clearer for the small dense systems
 
+use crate::boundary_layer::TurbulentClosure;
 use crate::turbulent::{self, TurbState};
 
 /// Flow regime of an interval (of its downstream node).
@@ -62,6 +63,11 @@ pub(crate) struct Params {
     pub af_sep: f64,
     /// Factor on the shear stress at transition.
     pub ctau_tr_factor: f64,
+    /// Share of the upwind weighting of the energy-equation source in turbulent intervals
+    /// (`energy_weight`): 0 in the actual scheme, up to 1 in a stage of the cascade.
+    pub energy_upwind: f64,
+    /// Constant B of the G-beta locus (`TurbulentClosure::g_b`).
+    pub g_b: f64,
 }
 
 impl Params {
@@ -72,6 +78,8 @@ impl Params {
             h_tr_max: H_TR_MAX,
             af_sep: AF_SEP,
             ctau_tr_factor: crate::study::current().ctau_tr_factor,
+            energy_upwind: crate::study::current().energy_upwind,
+            g_b: TurbulentClosure::Standard.g_b(),
         }
     }
 }
@@ -111,13 +119,33 @@ fn lag_upwind(ha: f64, hb: f64) -> f64 {
     0.5 + 0.5 * d2 / (1.0 + d2)
 }
 
+/// Weight of the end node in the energy-equation source of a turbulent interval (surface,
+/// transition or wake).
+///
+/// Behind transition in a short bubble the shape factor relaxes to its equilibrium within a
+/// length `l` of some ten momentum thicknesses, while the interval is up to some hundred
+/// long. For the model equation `H' = (H_eq - H) / l` and `z = ds / l` the trapezoidal rule
+/// gives `(H_b - H_eq) / (H_a - H_eq) = (1 - z/2) / (1 + z/2)`, negative for `z > 2`: the
+/// end node overshoots the equilibrium, in the extreme by as much as the start node lay
+/// above it, down to shape factors below the lower limit, where the iteration fails. With
+/// weight `w` on the end node the ratio is `(1 - (1-w) z) / (1 + w z)`, which tends to
+/// `1 - 1/w`, i.e. to zero for `w = 1`. Both weights approximate the same differential
+/// equation; the upwind one has the larger error where both work. It uses the function and
+/// the scale of the lag equation (`lag_upwind`), so it adds no constant.
+fn energy_weight(ha: f64, hb: f64, p: &Params) -> f64 {
+    if p.energy_upwind == 0.0 {
+        return 0.5;
+    }
+    0.5 + p.energy_upwind * (lag_upwind(ha, hb) - 0.5)
+}
+
 /// Change of `ln H` over an interval at which the lag source is weighted 3/4 : 1/4 towards
 /// the end node.
 const LAG_UPWIND_SCALE: f64 = 0.3;
 
 /// Shear-stress coefficient at transition for the shape factor `h` (already limited).
 pub(crate) fn transition_ctau(theta: f64, h: f64, ue: f64, p: &Params) -> f64 {
-    p.ctau_tr_factor * turbulent::ctau_at_transition(theta, h, p.re, ue)
+    p.ctau_tr_factor * turbulent::ctau_at_transition(theta, h, p.re, ue, p.g_b)
 }
 
 /// Smallest shape factor used for the shear stress at transition.
@@ -207,6 +235,7 @@ fn turbulent_closure(nd: &Node, p: &Params, wake: bool) -> turbulent::Closure {
         theta: nd.theta,
         h: nd.h(),
         ctau: nd.s1.max(1e-8),
+        g_b: p.g_b,
     };
     let mut c = turbulent::closure(&st, p.re, nd.ue);
     // The wall term of the dissipation with the same friction
@@ -297,11 +326,13 @@ pub(crate) fn residuals(a: &Node, b: &Node, sp: Span, regime: Regime, p: &Params
                 theta: a.theta,
                 h: ha,
                 ctau: a.s1.max(1e-8),
+                g_b: p.g_b,
             };
             let stb = TurbState {
                 theta: b.theta,
                 h: hb,
                 ctau: b.s1.max(1e-8),
+                g_b: p.g_b,
             };
             let ra = turbulent::lag_rate(&sta, &ca, dlnue) / sta.ctau;
             let rb = turbulent::lag_rate(&stb, &cb, dlnue) / stb.ctau;
@@ -310,9 +341,10 @@ pub(crate) fn residuals(a: &Node, b: &Node, sp: Span, regime: Regime, p: &Params
                 mom_lhs - sp.integrate(0.5 * ca.cf / a.theta, 0.5 * cb.cf / b.theta),
                 (cb.hs / ca.hs).ln()
                     - (hm - 1.0) * lnu
-                    - sp.integrate(
+                    - sp.integrate_weighted(
                         (ca.di - 0.5 * ca.cf) / a.theta,
                         (cb.di - 0.5 * cb.cf) / b.theta,
+                        energy_weight(ha, hb, p),
                     ),
             ]
         }
@@ -332,6 +364,7 @@ pub(crate) fn residuals(a: &Node, b: &Node, sp: Span, regime: Regime, p: &Params
                 theta: b.theta,
                 h: hb,
                 ctau: b.s1.max(1e-8),
+                g_b: p.g_b,
             };
             let rb = turbulent::lag_rate(&stb, &cb, dlnue) / stb.ctau;
             // Shear stress lag from the transition point (state interpolated between the
@@ -355,6 +388,7 @@ pub(crate) fn residuals(a: &Node, b: &Node, sp: Span, regime: Regime, p: &Params
                 theta: theta_t,
                 h: h_t,
                 ctau: ctr_t,
+                g_b: p.g_b,
             };
             let rt = turbulent::lag_rate(&st_t, &turbulent_closure(&n_t, p, false), dlnue) / ctr_t;
             let lag = Span::new(sp.sa + ft * sp.ds(), sp.sb).integrate_weighted(
@@ -367,9 +401,10 @@ pub(crate) fn residuals(a: &Node, b: &Node, sp: Span, regime: Regime, p: &Params
             let en_lam = (hsb_l / hsa_l).ln() - (hm - 1.0) * lnu - sp.integrate(ga_l, gb_l);
             let en_turb = (cb.hs / ca.hs).ln()
                 - (hm - 1.0) * lnu
-                - sp.integrate(
+                - sp.integrate_weighted(
                     (ca.di - 0.5 * ca.cf) / a.theta,
                     (cb.di - 0.5 * cb.cf) / b.theta,
+                    energy_weight(ha, hb, p),
                 );
             [
                 (stb.ctau / ctr_t).ln() - lag,
@@ -960,6 +995,7 @@ mod tests {
             theta: nodes[k_tr].theta,
             h: nodes[k_tr].h(),
             ctau: nodes[k_tr].s1,
+            g_b: p.g_b,
         };
         for k in k_tr + 1..stations.len() {
             turbulent::step_direct(&mut st, p.re, 1.0, 0.0, stations[k].0 - stations[k - 1].0);

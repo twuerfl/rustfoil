@@ -214,8 +214,8 @@ fn solver_airfoil() -> &'static Airfoil {
     FOIL.get_or_init(|| builtin_airfoil("2412", 120).unwrap())
 }
 
-/// Limit cycle of the displacement-body coupling and modified closure of the Newton
-/// cascade: both count as converged in the old flag, the status tells them apart.
+/// Limit cycle of the displacement-body coupling, modified discretization and modified closure
+/// of the Newton cascade: all count as converged in the old flag, the status tells them apart.
 #[test]
 fn accepted_with_reservations() {
     let foil = Airfoil::from_dat_file("tests/data/airfoils/nlf1-0215f.dat")
@@ -224,6 +224,18 @@ fn accepted_with_reservations() {
         .unwrap();
     let solver = PanelSolver::new(foil).unwrap();
     let r = solver.solve_viscous(-4.0, &conditions(8e6)).unwrap();
+    assert_eq!(
+        r.info.status,
+        PointStatus::ModifiedDiscretization,
+        "{:?}",
+        r.info
+    );
+    assert_eq!(r.info.stage, Some(CascadeStage::UpwindEnergy));
+    assert!(r.converged && r.info.is_fallback());
+
+    // Still without a solution with the upwind weighting
+    let solver = PanelSolver::new(builtin_airfoil("0009", 120).unwrap()).unwrap();
+    let r = solver.solve_viscous(-8.0, &conditions(6e6)).unwrap();
     assert_eq!(r.info.status, PointStatus::ModifiedClosure, "{:?}", r.info);
     assert_eq!(r.info.stage, Some(CascadeStage::WeakTransitionShear));
     assert!(r.converged && r.info.is_fallback());

@@ -5,8 +5,9 @@
 
 use rayon::prelude::*;
 use rustfoil::{
-    Airfoil, MaxLiftSearch, MaxLiftStatus, OperatingConditions, PanelSolver, Point2D, Polar,
-    builtin_airfoil, find_max_lift, find_max_lift_cancellable,
+    Airfoil, CascadeStage, MaxLiftSearch, MaxLiftStatus, OperatingConditions, PanelSolver, Point2D,
+    PointStatus, Polar, SolverMode, TurbulentClosure, builtin_airfoil, find_max_lift,
+    find_max_lift_cancellable,
 };
 use std::sync::atomic::AtomicBool;
 
@@ -122,6 +123,96 @@ fn documented_maximum_lift_at_re_6e6() {
             best.alpha_deg
         );
     });
+}
+
+/// The empirical closure for the maximum lift (`TurbulentClosure::MaxLiftHighRe`): fitted to
+/// NACA 0012 and 4412, NACA 2412 and 4415 held back; 5 % on average and 10 % each are the
+/// target of the recommendation. NACA 0009 stays far off. In attached flow lift and drag
+/// change little at this Reynolds number.
+#[test]
+fn maximum_lift_with_the_empirical_closure() {
+    let c = |xtr: f64, turbulent_closure| OperatingConditions {
+        xtr_upper: xtr,
+        xtr_lower: xtr,
+        turbulent_closure,
+        ..cond(6e6)
+    };
+    let deviation: Vec<f64> = [
+        ("0012", 0.05, 1.61),
+        ("4412", 1.0, 1.67),
+        ("2412", 1.0, 1.66),
+        ("4415", 1.0, 1.57),
+    ]
+    .par_iter()
+    .map(|&(naca, xtr, measured)| {
+        let c = c(xtr, TurbulentClosure::MaxLiftHighRe);
+        let found = find_max_lift(&solver(naca), &c, &MaxLiftSearch::default()).unwrap();
+        let best = found.best.unwrap();
+        println!("NACA {naca}: {:.3} at {:.2} deg", best.cl, best.alpha_deg);
+        assert_eq!(found.status, MaxLiftStatus::Found, "{naca}");
+        assert!(!best.info.is_fallback(), "{naca}: {}", best.info);
+        (best.cl / measured - 1.0).abs()
+    })
+    .collect();
+    assert!(deviation.iter().all(|d| *d < 0.10), "{deviation:?}");
+    assert!(deviation.iter().sum::<f64>() / 4.0 < 0.05, "{deviation:?}");
+
+    let at = |closure| solver("4412").solve_viscous(4.0, &c(1.0, closure)).unwrap();
+    let (a, b) = (
+        at(TurbulentClosure::Standard),
+        at(TurbulentClosure::MaxLiftHighRe),
+    );
+    assert!(a.cl != b.cl);
+    assert!((a.cl - b.cl).abs() < 0.03, "{} {}", a.cl, b.cl);
+    assert!((b.cd / a.cd - 1.0).abs() < 0.03, "{} {}", a.cd, b.cd);
+}
+
+/// NLF(1)-0215F at Re 8e6 and negative lift: where the actual scheme has no solution with 160
+/// panels, the upwind stage gives points on the curve of the actual scheme with 320 panels
+/// (these points were displacement-body results 0.11 off).
+#[test]
+fn upwind_stage_closes_the_gap_at_negative_lift() {
+    let foil = |panels: usize| {
+        Airfoil::from_dat_file("tests/data/airfoils/nlf1-0215f.dat")
+            .unwrap()
+            .repanel(panels)
+            .unwrap()
+    };
+    let (coarse, fine) = rayon::join(
+        || Polar::sweep_alpha(&foil(160), &cond(8e6), 0.0, -9.0, 1.0).unwrap(),
+        || Polar::sweep_alpha(&foil(320), &cond(8e6), 0.0, -9.0, 1.0).unwrap(),
+    );
+    let mut upwind = 0;
+    for (p, q) in coarse.rows.iter().zip(&fine.rows) {
+        println!(
+            "{:5.1} {:.4} {} | {:.4} {}",
+            p.alpha, p.cl, p.info, q.cl, q.info
+        );
+        assert_eq!(q.info.status, PointStatus::Converged, "{}", q.alpha);
+        if p.info.mode_used != SolverMode::NewtonCoupled {
+            continue;
+        }
+        assert!(
+            (p.cl - q.cl).abs() < 0.005,
+            "{}: {} {}",
+            p.alpha,
+            p.cl,
+            q.cl
+        );
+        if p.info.stage == Some(CascadeStage::UpwindEnergy) {
+            assert_eq!(p.info.status, PointStatus::ModifiedDiscretization);
+            assert!(
+                (p.cd / q.cd - 1.0).abs() < 0.10,
+                "{}: {} {}",
+                p.alpha,
+                p.cd,
+                q.cd
+            );
+            assert!(p.converged && p.info.is_fallback());
+            upwind += 1;
+        }
+    }
+    assert!(upwind >= 4, "{upwind}");
 }
 
 /// NLF(1)-0215F at Re 8e6: upright and inverted agree, and where the lift curve of the

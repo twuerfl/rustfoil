@@ -33,6 +33,7 @@ mod turbulent;
 pub use airfoil::{Airfoil, FlapSpec, Point2D};
 pub use boundary_layer::{
     AeroPointResult, BlStation, OperatingConditions, PolarType, SolverMode, SurfaceBoundaryLayer,
+    TurbulentClosure,
 };
 pub use catalog::{builtin_airfoil, twelve_benchmark_airfoils};
 pub use compressibility::{MachCheck, MachStatus, check_mach};

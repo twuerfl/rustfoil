@@ -17,7 +17,7 @@ Validiert gegen XFOIL und gegen Windkanalmessungen (NASA, UIUC) — siehe [Verif
 
 ![rustfoil gegen Windkanalmessungen: E387 (NASA TM-4062) und NACA 0012 (NASA TM-4074)](docs/example.png)
 
-*Eppler 387 im NASA Langley Low-Turbulence Pressure Tunnel bei Re = 1–4,6·10⁵ (McGhee et al., NASA TM-4062) und NACA 0012 mit Stolperband bei Re = 6·10⁶ (Ladson, NASA TM-4074): Messung (Kreise), rustfoil (Linien) und XFOIL 6.99 (gepunktet) auf derselben Geometrie. Der Knick bei α = 14° (NACA 0012) ist ein Punkt mit veränderter Schließung (`modified-closure`); den gemessenen Auftriebseinbruch nach CL,max bilden beide Codes nicht ab.*
+*Eppler 387 im NASA Langley Low-Turbulence Pressure Tunnel bei Re = 1–4,6·10⁵ (McGhee et al., NASA TM-4062) und NACA 0012 mit Stolperband bei Re = 6·10⁶ (Ladson, NASA TM-4074): Messung (Kreise), rustfoil (Linien) und XFOIL 6.99 (gepunktet) auf derselben Geometrie. Der Knick bei α = 14° (NACA 0012) ist ein Punkt mit Vorbehalt (im Bild noch mit veränderter Schließung, heute `modified-discretization`); den gemessenen Auftriebseinbruch nach CL,max bilden beide Codes nicht ab.*
 
 ![Mehrelement-Profile gegen die exakte Lösung von Williams](docs/multi_element.png)
 
@@ -81,6 +81,8 @@ fn main() -> rustfoil::Result<()> {
 | Mehrelement, exakte Lösung Williams (CL gesamt) | ≤ 0,15 % | – |
 
 Details, weitere Fälle (Klappen, Ablöseblasen, Modus `hybrid`) und Datenquellen: [Verifikation](docs/validation.md).
+
+**Höchstauftrieb bei Re = 6·10⁶**: 8–19 % über der Messung (NACA 0012, 2412, 4412, 4415), also auf der unsicheren Seite. Die Option `--max-lift-closure` trifft ihn dort auf 5 %, ist aber empirisch und nur für Einzelprofile bei dieser Reynoldszahl geprüft ([Zahlen](docs/validation.md#empirische-schließung-für-den-höchstauftrieb-option)).
 
 ## Dokumentation
 

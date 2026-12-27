@@ -2,7 +2,8 @@
 
 //! Maximum lift at Re 6e6 against measurements, with the mode and the stage of the cascade
 //! behind every point near the maximum:
-//! `cargo run --release --example stall_set [panels ...]` (default 160 240).
+//! `cargo run --release --example stall_set [max-lift] [panels ...]` (default 160 240);
+//! `max-lift`: with the empirical closure `TurbulentClosure::MaxLiftHighRe`.
 //!
 //! NACA 0012: Ladson, NASA TM 4074, tripped at 5 % chord (`tests/data/measured/`), computed
 //! with the same transition. The other maxima are single numbers for smooth sections with
@@ -10,7 +11,8 @@
 
 use rayon::prelude::*;
 use rustfoil::{
-    MaxLiftSearch, OperatingConditions, PanelSolver, Polar, builtin_airfoil, find_max_lift,
+    MaxLiftSearch, OperatingConditions, PanelSolver, Polar, TurbulentClosure, builtin_airfoil,
+    find_max_lift,
 };
 
 /// Section, forced transition (1: free), Mach number, measured maximum lift and incidence.
@@ -76,10 +78,14 @@ const LADSON: [(f64, f64); 11] = [
 ];
 
 fn main() {
-    let mut panels: Vec<usize> = std::env::args()
-        .skip(1)
-        .map(|a| a.parse().unwrap())
-        .collect();
+    let (option, panels): (Vec<String>, Vec<String>) =
+        std::env::args().skip(1).partition(|a| a == "max-lift");
+    let turbulent_closure = if option.is_empty() {
+        TurbulentClosure::Standard
+    } else {
+        TurbulentClosure::MaxLiftHighRe
+    };
+    let mut panels: Vec<usize> = panels.iter().map(|a| a.parse().unwrap()).collect();
     if panels.is_empty() {
         panels = vec![160, 240];
     }
@@ -96,6 +102,7 @@ fn main() {
                 mach,
                 xtr_upper: xtr,
                 xtr_lower: xtr,
+                turbulent_closure,
                 ..Default::default()
             };
             let solver = PanelSolver::new(foil.clone()).unwrap();

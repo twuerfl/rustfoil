@@ -5,7 +5,8 @@
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use rustfoil::{
     Airfoil, FlapSpec, MachCheck, MultiAirfoil, MultiPanelSolver, OperatingConditions, PanelSolver,
-    Polar, PolarType, Result, SolverMode, builtin_airfoil, check_mach, twelve_benchmark_airfoils,
+    Polar, PolarType, Result, SolverMode, TurbulentClosure, builtin_airfoil, check_mach,
+    twelve_benchmark_airfoils,
 };
 use std::fs;
 use std::path::PathBuf;
@@ -55,7 +56,7 @@ enum CliFormat {
 #[derive(Args, Clone, Copy, Debug)]
 struct SolutionLimits {
     /// Accept Newton solutions of the actual equations only: no displacement-body result and
-    /// no modified closure for points that do not converge (their coefficients are NaN)
+    /// no modified discretization or closure for points that do not converge (their coefficients are NaN)
     #[arg(long)]
     no_fallback: bool,
 
@@ -66,6 +67,11 @@ struct SolutionLimits {
     /// Largest number of iterations of all attempts at one point together [default: none]
     #[arg(long)]
     max_total_iterations: Option<usize>,
+
+    /// Empirical turbulent closure for the maximum lift of single sections at Re of several
+    /// million (not for low Reynolds numbers; default: the published constants)
+    #[arg(long)]
+    max_lift_closure: bool,
 }
 
 impl SolutionLimits {
@@ -75,6 +81,11 @@ impl SolutionLimits {
             forbid_fallback: self.no_fallback,
             max_newton_iterations: self.max_newton_iterations,
             max_total_iterations: self.max_total_iterations,
+            turbulent_closure: if self.max_lift_closure {
+                TurbulentClosure::MaxLiftHighRe
+            } else {
+                TurbulentClosure::Standard
+            },
             ..Default::default()
         }
     }

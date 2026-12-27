@@ -425,3 +425,37 @@ Hinterkantenwerte (Massenerhaltung).
   systematisch etwa 0,03–0,07 c früher als XFOIL; NACA 0009 bei 4° liefert eine konvergierte
   Lösung mit Ablösung auf der Unterseite nahe der Hinterkante und Cl über dem reibungsfreien
   Wert (verdächtig, nicht geklärt).
+
+  Nachtrag 12 (Energiegleichung stromab gewichtet, Höchstauftrieb):
+  - Überlegung: Hinter dem Umschlag einer kurzen Blase fällt H innerhalb einer Länge l von etwa
+    zehn θ auf das Gleichgewicht, das Intervall ist dort bis zu einigen hundert θ lang. Für die
+    Modellgleichung H' = (H_eq − H)/l und z = Δs/l ergibt die Trapezregel den Faktor
+    (1 − z/2)/(1 + z/2), der für z > 2 negativ wird: der Endknoten schießt über das Gleichgewicht
+    hinaus, bis unter die Untergrenze von H. Das passt zum Befund aus Nachtrag 6 (Newton will H
+    unter 1,05 drücken) und dazu, dass ein einziger C_τ-Faktor nicht für 35 θ und 230 θ passt.
+    Mit Gewicht w am Endknoten ist der Faktor (1 − (1−w) z)/(1 + w z) → 0 für w = 1. Eigene
+    Herleitung am Modell; als Funktion und Maßstab dient die Gewichtung der Lag-Gleichung
+    (`lag_upwind`), keine neue Konstante.
+  - Als neue Stufe `upwind-energy` vor der halbierten Umschlag-Schubspannung, nur Einzelprofil,
+    Status `modified-discretization`. Punkte, die vorher konvergierten, sind unverändert (fünf
+    Polaren verglichen, alle Ausgaben gleich); in Polaren kann ein Punkt hinter einem geänderten
+    einen anderen Startwert und damit in seltenen Fällen ein anderes Ergebnis haben.
+  - Wirkung, 441 Einzelpunkte (NACA 0006 bis 4415, Re 3, 6, 9·10⁶, 160 Panels, α = −16…−6° und 10…19°):
+    `hybrid` 31 → 19, halbierte Schubspannung 45 → 5, neue Stufe 52. NLF(1)-0215F bei negativem
+    Auftrieb: `docs/validation.md`.
+  - Güte: Überall eingeschaltet (nur mit Feature `study`) ändert sie CL in 14 Polaren im Median um
+    0,0001…0,0006 und CD um 0,1…0,6 %. Nahe und hinter dem Höchstauftrieb sind die Unterschiede
+    groß (NACA 0012, Re 6·10⁶, 160 Panels, 20°: 1,757 statt 1,596). Gegen das eigentliche Schema mit
+    240 Panels ist sie dort bei NACA 0012 und 4412 näher (0,02 statt bis 0,25 daneben), bei NACA
+    0009 nicht (bis 0,19). NLF(1)-0215F, Re 4,5·10⁶, −9…−12°: sie lässt die Blase zu früh aufplatzen
+    (CL um 0,15 falsch bei −10°, 160 Panels). Deshalb kein Ersatz für das Schema, nur Rückfall.
+  - Geprüft und verworfen: (a) von der neuen Lösung aus zum eigentlichen Schema zurück (Anteil
+    0,5, dann 0): in zwölf Polaren an keinem Punkt erfolgreich, deshalb hilft die Stufe der
+    strengen Rechnung (`forbid_fallback`) nicht; (b) Gewichtung nur bei fallendem H und nicht im
+    Nachlauf: gleich viele gefüllte Punkte (60 von 85 ohne Lösung, 25 Polaren mit höchstens 500 Iterationen je Punkt); (c) nur im Umschlagintervall: füllt 25 statt
+    60 dieser Punkte.
+  - Höchstauftrieb: Konstanten A und B gegen Messungen und XFOIL (`closure_reference`, Tabelle in
+    `docs/validation.md`). B × 1,3 trifft vier Profile bei Re 6·10⁶, auch die zwei zurückgehaltenen,
+    verschlechtert aber den gemessenen Widerstand des E387 bei Re ≤ 4,6·10⁵ von 8 auf 27 %. Daher
+    nur als Option (`TurbulentClosure::MaxLiftHighRe`), Standard unverändert. A × 1,05 und 1,1
+    verworfen (Widerstand bei Re 6·10⁶ weiter unter die Messung), ebenso A × 1,05 mit B × 1,2.

@@ -26,7 +26,8 @@ Sie rechnen die Tabellen unter [Höchstauftrieb](validation.md#höchstauftrieb-b
 
 | Aufruf | Inhalt |
 | :--- | :--- |
-| `cargo run --release --example stall_set [Panels …]` | Höchstauftrieb bei Re = 6·10⁶ gegen Messungen; Modus, Stufe und Ablösepunkt je Winkel |
+| `cargo run --release --example stall_set [max-lift] [Panels …]` | Höchstauftrieb bei Re = 6·10⁶ gegen Messungen; Modus, Stufe und Ablösepunkt je Winkel; `max-lift` mit der empirischen Schließung |
+| `cargo run --release --features study --example closure_reference [A,B …]` | Konstanten A und B der G-β-Beziehung (Faktoren) gegen beide Referenzen, Messungen und XFOIL |
 | `cargo run --release --features study --example lag_sensitivity [%]` | Einfluss der Konstanten der Schubspannungs-Lag-Gleichung und der Umschlag-Schubspannung auf den Höchstauftrieb |
 | `cargo run --release --example nlf_inverted [Re …]` | NLF(1)-0215F von +8 bis −14°, aufrecht und gespiegelt, 160/240/320 Panels (etwa 6 min) |
 | `cargo run --release --example multi_measured [0–2 \| all] [Panels] [free]` | NLR 7301, GA(W)-1 und 30P30N gegen die Messdaten |

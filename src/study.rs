@@ -24,6 +24,9 @@ pub struct Parameters {
     pub wake_length: f64,
     /// Factor on the number of wake nodes.
     pub wake_node_factor: f64,
+    /// Share of the upwind weighting of the energy equation in all points (0: only in its
+    /// stage of the cascade).
+    pub energy_upwind: f64,
 }
 
 impl Parameters {
@@ -36,6 +39,7 @@ impl Parameters {
         ctau_tr_factor: bl_equations::CTAU_TR_FACTOR,
         wake_length: interaction::WAKE_LENGTH,
         wake_node_factor: 1.0,
+        energy_upwind: 0.0,
     };
 }
 
@@ -60,7 +64,7 @@ mod variable {
         AtomicU64::new(v.to_bits())
     }
 
-    static VALUES: [AtomicU64; 7] = {
+    static VALUES: [AtomicU64; 8] = {
         let p = Parameters::ACTUAL;
         [
             bits(p.g_a),
@@ -70,6 +74,7 @@ mod variable {
             bits(p.ctau_tr_factor),
             bits(p.wake_length),
             bits(p.wake_node_factor),
+            bits(p.energy_upwind),
         ]
     };
 
@@ -83,6 +88,7 @@ mod variable {
             p.ctau_tr_factor,
             p.wake_length,
             p.wake_node_factor,
+            p.energy_upwind,
         ];
         for (v, n) in VALUES.iter().zip(new) {
             v.store(n.to_bits(), Relaxed);
@@ -100,6 +106,7 @@ mod variable {
             ctau_tr_factor: v(4),
             wake_length: v(5),
             wake_node_factor: v(6),
+            energy_upwind: v(7),
         }
     }
 }

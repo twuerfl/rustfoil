@@ -16,7 +16,7 @@ cargo test --release
 | `tests/measured_regression.rs` | 22 Windkanal-Messreihen (siehe unten): RMS ΔCL bei gleichem α und ΔCD bei gleichem CL je Messreihe |
 | `tests/multi_element.rs` | Reibungsfreies Mehrelement-Verfahren gegen die exakte Zwei-Element-Lösung von Williams (ARC R&M 3717, 1973): CL je Element und Cp |
 | `src/multi.rs` (Modultests `viscous_*`) | Viskose Mehrelement-Kopplung: weit entfernte Elemente gegen das Einzelprofil, Tandem bei 160/240/320 Panels, Spaltklappe 10° (Konvergenz, CL unter dem reibungsfreien Wert) |
-| `tests/max_lift.rs` | Suche nach dem Höchstauftrieb gegen Polaren in 0,25°-Schritten; dokumentierter Höchstauftrieb bei Re = 6·10⁶; NLF(1)-0215F aufrecht gegen gespiegelt |
+| `tests/max_lift.rs` | Suche nach dem Höchstauftrieb gegen Polaren in 0,25°-Schritten; dokumentierter Höchstauftrieb bei Re = 6·10⁶, Standard und empirische Schließung; Stufe `upwind-energy` gegen 320 Panels; NLF(1)-0215F aufrecht gegen gespiegelt |
 | `tests/multi_measured.rs` | NLR 7301 mit Klappe gegen Messung (CL, CM, Cp); Widerspruch zwischen Geometrie und Messung beim GA(W)-1; Auftrieb über dem reibungsfreien Wert |
 | `tests/trailing_edge.rs` | Intern geöffnete scharfe Hinterkante gegen ein bereits glatt geöffnetes Profil (Cl auf 1 %) |
 | `tests/mesh_independence.rs` | Grobe UIUC-Koordinaten (GA(W)-1, GU25, NLF(1)-0215F u. a.): Cl mit 160 und 240 Panels innerhalb 3 %, viskoser Auftriebsverlust nie negativ |
@@ -66,7 +66,7 @@ RMS über den Bereich anliegender Strömung, ΔCL bei gleichem α, ΔCD/CD bei g
 
 ![rustfoil gegen Windkanalmessungen: E387 (NASA TM-4062) und NACA 0012 (NASA TM-4074)](example.png)
 
-*E387 (NASA LTPT, Re = 1–4,6·10⁵) und NACA 0012 mit Stolperband (Re = 6·10⁶): Messung (Kreise), rustfoil (Linien), XFOIL 6.99 (gepunktet), `uv run tools/plot_example.py`. NACA 0012 bei α = 14°: Punkt mit veränderter Schließung (siehe [Grenzen](limitations.md)).*
+*E387 (NASA LTPT, Re = 1–4,6·10⁵) und NACA 0012 mit Stolperband (Re = 6·10⁶): Messung (Kreise), rustfoil (Linien), XFOIL 6.99 (gepunktet), `uv run tools/plot_example.py`. NACA 0012 bei α = 14°: Punkt mit Vorbehalt, im Bild noch mit veränderter Schließung, heute mit veränderter Diskretisierung (siehe [Grenzen](limitations.md)).*
 
 Beide Codes weichen ähnlich stark und meist in dieselbe Richtung ab: bei UIUC liegt CL rechnerisch etwa 0,05 zu hoch (≈ 0,4° Winkelversatz), die Klappen der UIUC-Modelle (Bandscharnier, Spaltabdeckung) wirken in der Messung deutlich schwächer als die ideal glatte Wölbklappe der Rechnung, und der Rauigkeitswiderstand der Stolperbänder ist nicht modelliert.
 
@@ -83,7 +83,7 @@ Beide Codes weichen ähnlich stark und meist in dieselbe Richtung ab: bei UIUC l
 | NACA 4415 | frei, 0 | 1,57 | 1,871 bei 19,25° (+19 %) | 1,874 bei 19,0° (+19 %) |
 | NACA 0009 (getrennt zu sehen) | frei, 0 | 1,32 | 1,658 bei 16,5° (+26 %) | 1,617 bei 17,5° (+22 %) |
 
-Herkunft der Punkte: Alle Maxima und alle Punkte der letzten 4° davor sind Newton-Lösungen der verlangten Gleichungen, vom Nachbarpunkt fortgesetzt. Ausnahmen mit veränderter Schließung: NACA 0012 mit Stolperband bei 14° und NACA 0009 bei 12° (je 160 Panels). `hybrid` kommt nur bei NACA 0009 ab 21° vor (160 Panels), hinter dem Maximum.
+Herkunft der Punkte: Alle Maxima und alle Punkte der letzten 4° davor sind Newton-Lösungen der verlangten Gleichungen, vom Nachbarpunkt fortgesetzt. Ausnahmen mit stromab gewichteter Energiegleichung (`modified-discretization`): NACA 0012 mit Stolperband bei 14° und NACA 0009 bei 11 und 12° (je 160 Panels). `hybrid` kommt nur bei NACA 0009 ab 21° vor (160 Panels), hinter dem Maximum.
 
 NACA 0012, M = 0,15, gegen die Messung bei denselben Winkeln (160 Panels; $x_{sep}$ Oberseite):
 
@@ -116,6 +116,40 @@ Was die Zahlen stützen und was sie ausschließen:
 - **Der gemessene Abriss ist von anderer Art**: Ladson verliert zwischen 17,1° und 18,0° 0,61 an Auftrieb; gerechnet wandert die Ablösung von der Hinterkante allmählich nach vorn, und CL fällt um 0,04 je Grad.
 - **NACA 0009** hat die größte Abweichung. Ein Abriss an der Vorderkante würde dazu passen; belegt ist er damit nicht. NACA 4415, das dickste Profil, liegt mit 19 % an zweiter Stelle, die Abweichung ist also keine reine Funktion der Dicke.
 
+### Empirische Schließung für den Höchstauftrieb (Option)
+
+`TurbulentClosure::MaxLiftHighRe` (CLI `--max-lift-closure`), **nicht der Standard**: Konstante B der G-β-Beziehung mal 1,3 (0,975 statt 0,75). Angepasst an zwei Profile (NACA 0012 und 4412; von den Faktoren 1,2 / 1,3 / 1,4 der mit der kleinsten mittleren Abweichung), NACA 2412 und 4415 zurückgehalten. Eine Herleitung oder veröffentlichte Beziehung dafür gibt es nicht; es ist eine Anpassung an Messungen. A statt B zu ändern scheidet aus: das senkt den Widerstand in anliegender Strömung, der bei Re = 6·10⁶ schon unter der Messung liegt.
+
+Höchstauftrieb bei Re = 6·10⁶, M = 0 (`stall_set`, `stall_set max-lift`):
+
+| Profil | gemessen | Standard 160 / 240 Panels | Option 160 / 240 Panels | Rolle |
+| :--- | :---: | :---: | :---: | :--- |
+| NACA 0012, Umschlag 5 % | 1,61 bei 17,1° | +8,2 / +10,0 % | −1,5 / −1,8 % (17,25 / 17,0°) | angepasst |
+| NACA 4412 | 1,67 | +13,9 / +14,2 % | +2,3 / +2,4 % | angepasst |
+| NACA 2412 | 1,66 | +10,6 / +11,8 % | +0,1 / 0,0 % | **zurückgehalten** |
+| NACA 4415 | 1,57 | +19,2 / +19,3 % | +5,2 / +5,3 % | **zurückgehalten** |
+| NACA 0009 (getrennt zu sehen) | 1,32 | +25,6 / +22,5 % | +17,0 / +15,0 % | nicht verwendet |
+
+Beide Referenzen (`closure_reference`, 160 Panels; RMS, in Klammern der Mittelwert mit Vorzeichen; Messreihen im anliegenden Bereich):
+
+| Vergleich | Größe | Standard | B × 1,2 | **B × 1,3 (Option)** | B × 1,4 | A × 1,1 |
+| :--- | :--- | :---: | :---: | :---: | :---: | :---: |
+| NACA 0012, Re 6·10⁶, Stolperband | ΔCL | 0,070 | 0,058 | 0,052 | 0,045 | 0,056 |
+| | ΔCD | 6,5 % (−5,2) | 6,8 % (−5,8) | 6,8 % (−5,9) | 6,6 % (−5,8) | 8,7 % (−8,3) |
+| NACA 0012, Re 6·10⁶, freier Umschlag | ΔCL | 0,028 | 0,027 | 0,027 | 0,026 | 0,027 |
+| | ΔCD | 10,7 % (−10,3) | 11,6 % (−11,2) | 12,0 % (−11,6) | 12,4 % (−12,0) | 14,0 % (−13,7) |
+| E387 LTPT, Re 10⁵…4,6·10⁵ | ΔCL | 0,043 | 0,033 | 0,055 | 0,097 | 0,029 |
+| | ΔCD | 8,0 % (−4,3) | 18,6 % (+7,6) | **27,3 % (+14,4)** | 38,7 % (+23,3) | 14,5 % (+4,4) |
+| UIUC, Re 10⁵…5·10⁵ | ΔCL | 0,093 | 0,085 | 0,106 | 0,115 | 0,085 |
+| | ΔCD | 13,5 % (−8,3) | 14,2 % (−5,0) | 19,2 % (−2,9) | 23,5 % (−1,3) | 15,1 % (−5,1) |
+| XFOIL, Re 10⁶, \|α\| ≤ 8° | ΔCL / ΔCD | 0,007 / 1,6 % | 0,010 / 2,6 % | 0,012 / 3,1 % | 0,015 / 3,7 % | 0,011 / 4,0 % |
+| XFOIL, Re 10⁶, 10…16° | ΔCL | 0,041 | 0,126 | **0,175** | 0,225 | 0,144 |
+
+- **Gestützt**: Bei Re = 6·10⁶ trifft die Option den Höchstauftrieb der vier Profile auf 2,3 % im Mittel und 5,3 % im Einzelnen, auch bei den zurückgehaltenen, unabhängig von der Panelzahl. Der Widerstand in anliegender Strömung ändert sich dort um etwa 1 %.
+- **Nicht gestützt: eine Änderung des Standards.** Bei Re unter 5·10⁵ verschlechtert dieselbe Konstante den gemessenen Widerstand deutlich, und XFOIL widerspricht ihr bei Re = 10⁶ nahe dem Abriss um 0,17 in CL. Eine Konstante passt nicht für beide Bereiche; für eine Abhängigkeit von der Reynoldszahl fehlen Messungen zwischen 5·10⁵ und 6·10⁶.
+- **Nicht für Klappenprofile**: NLR 7301 mit Klappe (240 Panels) erreicht damit höchstens CL 2,98 bei 10,1° (Messung 3,19 bei 14,1°, Standard 3,26 bei 12,1°); in anliegender Strömung (0…6°) ändert sich fast nichts (−0,01…−0,02 von +0,10…+0,13).
+- Der plötzliche Abriss fehlt weiterhin. Drei der vier Höchstwerte sind aus Diagrammen abgelesen und nicht am Bericht nachgeprüft; damit steht und fällt die Anpassung.
+
 ### Suche nach dem Höchstauftrieb
 
 `find_max_lift` geht ab 5° in 1°-Schritten vor, bis der Auftrieb fällt, halbiert die Schritte um den besten Punkt bis 0,25° und hört auf (`MaxLiftSearch::minimum()` sucht den kleinsten Auftrieb). In neun Fällen (NACA 0009 bis 23012, Re = 5·10⁵…6·10⁶) fand sie das Maximum der Polare in 0,25°-Schritten auf 10⁻⁴ genau, mit 5–49 % weniger Iterationen als eine Polare bis 20° in 1°-Schritten (kleiner Gewinn, wo das Maximum nahe 20° liegt oder ein teurer Punkt davor; großer Gewinn, wo hinter dem Maximum teure Punkte liegen: NACA 0009 bei Re = 10⁶ 171 gegen 18567 Iterationen). 2°- und 4°-Schritte brauchten meist mehr Iterationen. Der Status unterscheidet ein Maximum (`Found`) vom Ende der Lösungen (`NoSolutionBeyond`) und vom Ende des Bereichs.
@@ -124,20 +158,22 @@ Was die Zahlen stützen und was sie ausschließen:
 
 NLF(1)-0215F von +8 bis −14°, aufrecht und gespiegelt (`cargo run --release --example nlf_inverted`). Kleinster Auftrieb der Suche; „streng“: nur Lösungen der verlangten Gleichungen (`forbid_fallback`).
 
-| Re | Panels | streng | Newton, auch mit veränderter Schließung | Winkel mit veränderter Schließung | `hybrid` |
-| :---: | :---: | :--- | :--- | :--- | :--- |
-| 4,5·10⁶ | 160 | endet: +0,02 bei −5,5° | −0,712 bei −12,75° | −3, −6, −7° | −14° |
-| 4,5·10⁶ | 240 | −0,782 bei −14,25° | −0,782 bei −14,25° | – | – |
-| 4,5·10⁶ | 320 | −0,910 bei −15,25° | −0,910 bei −15,25° | −14° | – |
-| 8·10⁶ | 160 | endet: +0,30 bei −3,25° | endet: +0,18 bei −4,25° | −4, −10° | −5…−9° |
-| 8·10⁶ | 240 | endet: −0,12 bei −6,75° | −1,133 bei −17,5° | −4, −7…−9° | – |
-| 8·10⁶ | 320 | endet: −0,46 bei −9,75° | −1,230 bei −18,75° | −10, −11° | – |
+| Re | Panels | streng | alle Newton-Lösungen | Winkel `modified-discretization` | Winkel `modified-closure` | `hybrid` |
+| :---: | :---: | :--- | :--- | :--- | :--- | :--- |
+| 4,5·10⁶ | 160 | endet: +0,02 bei −5,5° | −0,712 bei −12,75° | −3, −6, −7° | – | −14° |
+| 4,5·10⁶ | 240 | −0,782 bei −14,25° | −0,782 bei −14,25° | – | – | – |
+| 4,5·10⁶ | 320 | −0,910 bei −15,25° | −0,910 bei −15,25° | – | −14° | – |
+| 8·10⁶ | 160 | endet: +0,30 bei −3,25° | −0,798 bei −12,75°, aufrecht als Ende der Lösungen gemeldet, gespiegelt als Maximum (vorher Ende: +0,18 bei −4,25°) | −4, −6…−9° | −13° | −5° (vorher −5…−9°) |
+| 8·10⁶ | 240 | endet: −0,12 bei −6,75° | −1,133 bei −17,5° | −4, −8, −9° | −7° | – |
+| 8·10⁶ | 320 | endet: −0,46 bei −9,75° | −1,230 bei −18,75° | −10, −11° | – | – |
+
+**Neue Stufe `upwind-energy`** ([Newton-Kopplung](newton_coupling.md), Nachtrag 12): Bei Re = 8·10⁶ mit 160 Panels liegen die Punkte bei −4 und −6…−9° innerhalb 0,0012 in CL auf der Kurve, die das eigentliche Schema mit 320 Panels ohne diese Stufe liefert (vorher `hybrid`, um 0,11 daneben), CD innerhalb 2 %. Die Tabelle zeigt zugleich, dass die strenge Suche (`forbid_fallback`) unverändert früh endet.
 
 - **Ablösung als Ursache des frühen Endes: ausgeschlossen.** An allen Punkten, an denen die strenge Suche endet, liegt die Strömung bis zur Hinterkante an ($x_{sep}$ = 1,0). Ablösung setzt erst bei −13…−14° (Re = 4,5·10⁶) ein.
-- **Gestützt: Newton scheitert am vollen Wert der Umschlag-Schubspannung** in der kurzen Vorderkantenblase der Unterseite (Umschlag bei x = 0,006…0,012, siehe [Newton-Kopplung](newton_coupling.md), Nachtrag 6). Mit dem halben Wert gibt es dort meist eine Lösung, die auf dem Verlauf der Nachbarpunkte liegt; nur bei Re = 8·10⁶ und 160 Panels fehlt sie an fünf Winkeln, und bei Re = 4,5·10⁶ und −14° an einem. Welche Winkel scheitern, wechselt mit Panelzahl und Re.
+- **Gestützt: Newton scheitert am vollen Wert der Umschlag-Schubspannung** in der kurzen Vorderkantenblase der Unterseite (Umschlag bei x = 0,006…0,012, siehe [Newton-Kopplung](newton_coupling.md), Nachtrag 6). Mit dem halben Wert gibt es dort meist eine Lösung, die auf dem Verlauf der Nachbarpunkte liegt; nur bei Re = 8·10⁶ und 160 Panels fehlte sie an fünf Winkeln (mit der neuen Stufe noch an einem), und bei Re = 4,5·10⁶ und −14° an einem. Welche Winkel scheitern, wechselt mit Panelzahl und Re.
 - **Ein Abbruchkriterium des aufrufenden Programms, das solche Punkte verwirft, macht daraus ein scheinbares Ende der Auftriebskurve.** Beide Ursachen wirken zusammen. Das Kriterium von MULABIT selbst wurde nicht nachgerechnet; seine Werte (Betrag 0,26…0,46) liegen in der Größenordnung der strengen Suche.
 - `hybrid`-Punkte liegen um 0,11 neben der Kurve; sie dürfen nicht in die Suche eingehen. Auch ein Punkt mit veränderter Schließung kann daneben liegen: bei Re = 4,5·10⁶ mit 320 Panels hat er bei −14° (−0,724) Auftrieb verloren, die verlangten Gleichungen gehen bei −15° bis −0,907 weiter. Die Suche hört deshalb an einem solchen Punkt allein nicht auf und wertet ihn nicht als Beleg für ein Maximum.
-- Aufrecht und gespiegelt stimmen auf 2·10⁻⁵ in CL überein. Ausnahme Re = 8·10⁶, 160 Panels, −10, −11 und −13°: dort führen Rundungsunterschiede in verschiedene Stufen der Kaskade (CL bis 0,30 auseinander).
+- Aufrecht und gespiegelt stimmen auf 2·10⁻⁵ in CL überein. Ausnahme Re = 8·10⁶, 160 Panels, −13°: dort führen Rundungsunterschiede in verschiedene Stufen der Kaskade (CL 0,14 auseinander; vor der neuen Stufe auch −10 und −11°, bis 0,30).
 - Der gefundene kleinste Auftrieb selbst ist netzabhängig (Re = 4,5·10⁶: −0,71 / −0,78 / −0,91 mit 160 / 240 / 320 Panels) und nicht mit einer Messung verglichen (Daten liegen nicht im Repository).
 
 ## Mehrelement-Profile

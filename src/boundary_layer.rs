@@ -114,6 +114,37 @@ pub enum PolarType {
     Type3,
 }
 
+/// Constants of the turbulent closure.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub enum TurbulentClosure {
+    /// The published constants (Drela & Giles 1987); reference is XFOIL output.
+    #[default]
+    Standard,
+    /// Empirical variant for the maximum lift of single sections at Reynolds numbers of
+    /// several million: constant B of the G-beta locus 1.3 times the published value, fitted
+    /// to the measured maximum lift of NACA 0012 (TM 4074) and NACA 4412 (Report 824) at
+    /// Re 6e6. It has no derivation and moves away from XFOIL. **Not for low Reynolds
+    /// numbers** (at Re 1e5 to 4.6e5 the drag of E387 gets much worse) and not for
+    /// multi-element airfoils (stall of NLR 7301 too early); tables in `docs/validation.md`.
+    MaxLiftHighRe,
+}
+
+/// Factor on the constant B in `TurbulentClosure::MaxLiftHighRe`. Of 1.2, 1.3 and 1.4 the
+/// one with the smallest mean deviation of the two fit sections
+/// (`examples/closure_reference.rs`).
+const G_B_MAX_LIFT: f64 = 1.3;
+
+impl TurbulentClosure {
+    /// Constant B of the G-beta locus.
+    pub(crate) fn g_b(self) -> f64 {
+        let b = crate::study::current().g_b;
+        match self {
+            Self::Standard => b,
+            Self::MaxLiftHighRe => G_B_MAX_LIFT * b,
+        }
+    }
+}
+
 /// Viscous operating conditions and solver settings.
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]
 pub struct OperatingConditions {
@@ -152,11 +183,14 @@ pub struct OperatingConditions {
     #[serde(default)]
     pub max_total_iterations: Option<usize>,
     /// Newton mode: accept only solutions of the equations asked for. Neither the
-    /// displacement-body result nor the modified closure is returned then; a point that
+    /// displacement-body result nor a modified discretization or closure is returned then; a point that
     /// does not converge has the status `PointStatus::NotConverged` and NaN coefficients.
     /// The stages of the cascade that end at the actual equations remain.
     #[serde(default)]
     pub forbid_fallback: bool,
+    /// Constants of the turbulent closure, in all modes (default: the published ones).
+    #[serde(default)]
+    pub turbulent_closure: TurbulentClosure,
 }
 
 impl Default for OperatingConditions {
@@ -174,6 +208,7 @@ impl Default for OperatingConditions {
             max_newton_iterations: None,
             max_total_iterations: None,
             forbid_fallback: false,
+            turbulent_closure: TurbulentClosure::Standard,
         }
     }
 }
@@ -293,7 +328,7 @@ pub struct AeroPointResult {
     /// Number of VII iterations used.
     pub iterations: usize,
     /// Whether the coupling converged: `info.status.is_converged()`, which includes limit
-    /// cycles and the modified closure.
+    /// cycles and modified discretizations and closures.
     pub converged: bool,
     /// Mode and stage of the cascade that produced the values, status, last step, effort.
     #[serde(default)]
@@ -552,6 +587,7 @@ impl PanelSolver {
                 } else {
                     cond.n_crit
                 },
+                cond.turbulent_closure.g_b(),
                 xtr_frozen.map_or(cond.xtr_upper, |f| f.0),
                 inverse_region(xsep_relaxed.0),
             );
@@ -567,6 +603,7 @@ impl PanelSolver {
                 } else {
                     cond.n_crit
                 },
+                cond.turbulent_closure.g_b(),
                 xtr_frozen.map_or(cond.xtr_lower, |f| f.1),
                 inverse_region(xsep_relaxed.1),
             );
@@ -986,6 +1023,7 @@ fn integrate_surface_bl(
     is_upper: bool,
     re: f64,
     n_crit: f64,
+    g_b: f64,
     xtr_forced: f64,
     inverse: Option<InverseRegion<'_>>,
 ) -> SurfaceBoundaryLayer {
@@ -1135,7 +1173,7 @@ fn integrate_surface_bl(
                 // separation bubble is far off the turbulent range), shear stress from the
                 // transition correlation of Drela & Giles.
                 h = h.clamp(1.4, 2.5);
-                c_tau = turbulent::ctau_at_transition(theta, h, re, ue);
+                c_tau = turbulent::ctau_at_transition(theta, h, re, ue, g_b);
             }
 
             let d_star = h * theta;
@@ -1179,6 +1217,7 @@ fn integrate_surface_bl(
                 theta,
                 h,
                 ctau: c_tau,
+                g_b,
             };
             for _ in 0..n_sub {
                 turbulent::step_inverse(&mut ts, &mut ue_bl, re, d_slope, h_sub);
@@ -1222,6 +1261,7 @@ fn integrate_surface_bl(
                 theta,
                 h,
                 ctau: c_tau,
+                g_b,
             };
             for sub in 0..n_sub {
                 let frac = (sub as f64 + 0.5) / (n_sub as f64);

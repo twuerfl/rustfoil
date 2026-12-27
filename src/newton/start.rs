@@ -160,6 +160,7 @@ impl<'a> System<'a> {
                     theta,
                     h: h.max(1.05),
                     ctau: 0.0,
+                    g_b: self.p.g_b,
                 };
                 turbulent::closure(&ts, self.p.re, ue).cq.powi(2).max(1e-6)
             } else {

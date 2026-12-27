@@ -21,6 +21,10 @@ pub enum PointStatus {
     /// Newton converged, but on modified equations: the last stage of the cascade halves
     /// the shear stress at transition.
     ModifiedClosure,
+    /// Newton converged on the closure asked for, but the energy equation was discretized with
+    /// an upwind instead of a centred weighting (`CascadeStage::UpwindEnergy`): the same
+    /// differential equations with a larger discretization error behind short bubbles.
+    ModifiedDiscretization,
     /// No converged solution. The values are the last iterate of the displacement-body
     /// coupling, or NaN if there is none (fallbacks forbidden, multi-element airfoils).
     NotConverged,
@@ -37,13 +41,21 @@ pub enum PointStatus {
 }
 
 impl PointStatus {
-    /// The value of the older `converged` flag, which also accepts limit cycles and the
-    /// modified closure.
+    /// The value of the older `converged` flag, which also accepts limit cycles, the
+    /// modified closure and the modified discretization.
     pub fn is_converged(self) -> bool {
         matches!(
             self,
-            Self::Converged | Self::LimitCycle | Self::ModifiedClosure
+            Self::Converged
+                | Self::LimitCycle
+                | Self::ModifiedClosure
+                | Self::ModifiedDiscretization
         )
+    }
+
+    /// Newton solution of equations other than those asked for.
+    pub fn is_modified(self) -> bool {
+        matches!(self, Self::ModifiedClosure | Self::ModifiedDiscretization)
     }
 }
 
@@ -53,6 +65,7 @@ impl fmt::Display for PointStatus {
             Self::Converged => "converged",
             Self::LimitCycle => "limit-cycle",
             Self::ModifiedClosure => "modified-closure",
+            Self::ModifiedDiscretization => "modified-discretization",
             Self::NotConverged => "not-converged",
             Self::EffortLimit => "effort-limit",
             Self::Cancelled => "cancelled",
@@ -76,6 +89,9 @@ pub enum CascadeStage {
     ZeroIncidence,
     /// Continuation from a larger Reynolds number (below Re 1e6 only).
     ReynoldsNumber,
+    /// Upwind weighting of the energy equation (`PointStatus::ModifiedDiscretization`; single
+    /// elements only).
+    UpwindEnergy,
     /// Weaker shear stress at transition (`PointStatus::ModifiedClosure`).
     WeakTransitionShear,
     /// Newton did not converge: result of the displacement-body coupling.
@@ -89,6 +105,7 @@ impl fmt::Display for CascadeStage {
             Self::Start => "start",
             Self::ZeroIncidence => "zero-incidence",
             Self::ReynoldsNumber => "reynolds",
+            Self::UpwindEnergy => "upwind-energy",
             Self::WeakTransitionShear => "weak-transition-shear",
             Self::DisplacementBody => "displacement-body",
         })
@@ -164,7 +181,7 @@ impl SolutionInfo {
     /// values. It does not say whether the point converged (a point without a solution is
     /// no fallback): that is `status`, or the `converged` flag of the results.
     pub fn is_fallback(&self) -> bool {
-        self.mode_used != self.mode_requested || self.status == PointStatus::ModifiedClosure
+        self.mode_used != self.mode_requested || self.status.is_modified()
     }
 }
 

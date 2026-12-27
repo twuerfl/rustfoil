@@ -41,7 +41,8 @@ pub struct PolarRow {
     pub ch: Option<f64>,
     #[serde(deserialize_with = "nan_if_null")]
     pub re_eff: f64,
-    /// `info.status.is_converged()`, which includes limit cycles and the modified closure.
+    /// `info.status.is_converged()`, which includes limit cycles and
+    /// modified discretizations and closures.
     pub converged: bool,
     pub iterations: usize,
     /// Mode and stage of the cascade that produced the values, status, last step, effort.

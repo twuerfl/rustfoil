@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! Operating points and sweeps: fallback cascade (transition held, homotopy in the bubble
-//! parameters), continuation in incidence and in the Reynolds number, and the
-//! displacement-body fallback.
+//! parameters), continuation in incidence and in the Reynolds number, upwind weighting of the
+//! energy equation, weaker shear stress at transition, and the displacement-body fallback.
 
 use super::result::result;
 use super::*;
@@ -120,13 +120,17 @@ pub(crate) fn point(
     let hybrid_zero: OnceCell<Option<AeroPointResult>> = OnceCell::new();
     let cached = CachedSolver::new(coupled);
     let ctau_scale = Cell::new(1.0);
+    let energy_upwind = Cell::new(false);
     // Homotopy parameter t in [0, 1]: shear stress at transition and amplification in
     // separated flow between their homotopy start and their actual values
     let attempt_re = |re: f64, alpha: f64, s: Start, t: f64, freeze: bool| {
         if effort.stopped().is_some() {
             return None;
         }
-        let p = homotopy_params(re, cond.n_crit, t, ctau_scale.get());
+        let mut p = homotopy_params(re, cond, t, ctau_scale.get());
+        if energy_upwind.get() {
+            p.energy_upwind = 1.0;
+        }
         let sol = solve(
             &cached,
             alpha,
@@ -190,6 +194,7 @@ pub(crate) fn point(
                     .map(at_stage(CascadeStage::ZeroIncidence))
             })
     };
+    let converged = |(stage, sol)| (stage, sol, PointStatus::Converged);
     let sol = local()
         .or_else(|| {
             // Continuation in the Reynolds number from a larger one, where long laminar
@@ -219,16 +224,39 @@ pub(crate) fn point(
             )
             .map(at_stage(CascadeStage::ReynoldsNumber))
         })
+        .map(converged)
+        .or_else(|| {
+            // Upwind weighting of the energy equation (modified discretization)
+            if cond.forbid_fallback {
+                return None;
+            }
+            energy_upwind.set(true);
+            let sol = local();
+            energy_upwind.set(false);
+            sol.map(|(_, sol)| {
+                (
+                    CascadeStage::UpwindEnergy,
+                    sol,
+                    PointStatus::ModifiedDiscretization,
+                )
+            })
+        })
         .or_else(|| {
             // Last resort: a weaker shear stress at transition (modified equations)
             if cond.forbid_fallback {
                 return None;
             }
             ctau_scale.set(CTAU_TR_WEAK);
-            local().map(|(_, sol)| (CascadeStage::WeakTransitionShear, sol))
+            local().map(|(_, sol)| {
+                (
+                    CascadeStage::WeakTransitionShear,
+                    sol,
+                    PointStatus::ModifiedClosure,
+                )
+            })
         });
     let cl_inviscid = coupled.solve_alpha(alpha_deg, cond.mach).cl;
-    let Some((stage, sol)) = sol else {
+    let Some((stage, sol, status)) = sol else {
         if cond.forbid_fallback {
             let status = effort.stopped().unwrap_or(PointStatus::NotConverged);
             let mut info = SolutionInfo::new(cond.mode, status, effort.last_step.get());
@@ -259,11 +287,6 @@ pub(crate) fn point(
         }
         res.info.total_iterations = effort.used();
         return Ok((res, None));
-    };
-    let status = if stage == CascadeStage::WeakTransitionShear {
-        PointStatus::ModifiedClosure
-    } else {
-        PointStatus::Converged
     };
     let info = SolutionInfo {
         stage: Some(stage),
@@ -321,8 +344,16 @@ pub(super) fn re_continuation<S, R>(
 /// Parameters at homotopy parameter `t` in [0, 1] (see `H_TR_HOMOTOPY_START`) for the
 /// Reynolds number `re`, with the factor `ctau_scale` on the transition shear stress (see
 /// `CTAU_TR_WEAK`); `t = 1` and `ctau_scale = 1` give the actual parameters.
-pub(super) fn homotopy_params(re: f64, n_crit: f64, t: f64, ctau_scale: f64) -> Params {
-    let target = Params::new(re, n_crit);
+pub(super) fn homotopy_params(
+    re: f64,
+    cond: &OperatingConditions,
+    t: f64,
+    ctau_scale: f64,
+) -> Params {
+    let target = Params {
+        g_b: cond.turbulent_closure.g_b(),
+        ..Params::new(re, cond.n_crit)
+    };
     let h0 = H_TR_HOMOTOPY_START.min(target.h_tr_max);
     Params {
         h_tr_max: h0 + t * (target.h_tr_max - h0),

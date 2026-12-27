@@ -40,6 +40,9 @@ pub(crate) struct TurbState {
     pub theta: f64,
     pub h: f64,
     pub ctau: f64,
+    /// Constant B of the G-beta locus in the closure of this state
+    /// (`TurbulentClosure::g_b`).
+    pub g_b: f64,
 }
 
 /// Kinetic-energy shape factor `H*(H, Re_theta)`.
@@ -93,10 +96,10 @@ pub(crate) fn closure(st: &TurbState, re: f64, ue: f64) -> Closure {
     let hs_h = hstar_slope(h, rt);
     let cf = cf(h, rt);
     // Normalized wall slip velocity
-    let us = (0.5 * hs * (1.0 - (h - 1.0) / (k.g_b * h))).clamp(0.0, 0.98);
+    let us = (0.5 * hs * (1.0 - (h - 1.0) / (st.g_b * h))).clamp(0.0, 0.98);
     let di = (cf * us + 2.0 * st.ctau * (0.995 - us) + 0.30 * (0.995 - us).powi(2) / rt) / hs;
     let hkc = (h - 1.0 - k.g_c / rt).max(0.01);
-    let ctcon = 0.5 / (k.g_a * k.g_a * k.g_b);
+    let ctcon = 0.5 / (k.g_a * k.g_a * st.g_b);
     let cq = (ctcon * hs * (h - 1.0) * hkc * hkc / ((1.0 - us).max(0.01) * h * h * h)).sqrt();
     let dstar = h * st.theta;
     let delta = ((3.15 + 1.72 / (h - 1.0).max(0.05)) * st.theta + dstar).min(12.0 * st.theta);
@@ -112,11 +115,12 @@ pub(crate) fn closure(st: &TurbState, re: f64, ue: f64) -> Closure {
 }
 
 /// Shear-stress coefficient at transition (fraction of the equilibrium value).
-pub(crate) fn ctau_at_transition(theta: f64, h: f64, re: f64, ue: f64) -> f64 {
+pub(crate) fn ctau_at_transition(theta: f64, h: f64, re: f64, ue: f64, g_b: f64) -> f64 {
     let st = TurbState {
         theta,
         h,
         ctau: 0.0,
+        g_b,
     };
     let c = closure(&st, re, ue);
     let ctr = 1.8 * (-3.3 / (h - 1.0).max(0.05)).exp();
@@ -130,7 +134,7 @@ pub(crate) fn lag_rate(st: &TurbState, c: &Closure, dlnue: f64) -> f64 {
     let eq = ((st.h - 1.0) / (par.g_a * st.h)).powi(2);
     let dstar = st.h * st.theta;
     st.ctau / c.delta * k * (c.cq - st.ctau.sqrt())
-        + 2.0 * st.ctau * ((0.5 * c.cf - eq) / (par.g_b * dstar) - dlnue)
+        + 2.0 * st.ctau * ((0.5 * c.cf - eq) / (st.g_b * dstar) - dlnue)
 }
 
 /// Largest sub-step for the explicit integration: changes per sub-step are limited to
@@ -223,8 +227,9 @@ mod tests {
             theta: 2e-4,
             h: 1.6,
             ctau: 0.0,
+            g_b: GB,
         };
-        st.ctau = ctau_at_transition(st.theta, st.h, re, 1.0);
+        st.ctau = ctau_at_transition(st.theta, st.h, re, 1.0, GB);
         let ds = 1e-3;
         for _ in 0..450 {
             step_direct(&mut st, re, 1.0, 0.0, ds);
@@ -242,6 +247,7 @@ mod tests {
             theta: 1e-3,
             h: 1.45,
             ctau: 0.01,
+            g_b: GB,
         };
         let (mut a, mut b) = (st0, st0);
         let mut ue = 1.0;

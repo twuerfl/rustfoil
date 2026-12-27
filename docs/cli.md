@@ -55,13 +55,14 @@ cargo run --release -- multi --dat tandem.dat --chord 1 --panels 160 --re 1e6 -a
 | :--- | :--- |
 | `converged` | konvergiert, Gleichungen wie verlangt |
 | `limit-cycle` | nur `hybrid`: kleiner Grenzzyklus, Werte sind der Median der letzten Iterationen |
+| `modified-discretization` | Newton konvergiert mit der verlangten Schließung, aber die Energiegleichung ist hinter dem Umschlag stromab gewichtet (vorletzte Newton-Stufe; nur Einzelprofil). Vor dem Abriss meist auf 0,001 in CL gleich, im Abriss und nach dem Aufplatzen einer Blase nicht |
 | `modified-closure` | Newton konvergiert, aber mit halbierter Schubspannung am Umschlag (letzte Stufe der Kaskade) |
 | `not-converged` | keine Lösung; letzte Iterierte von `hybrid` oder `NaN` |
 | `effort-limit` | `--max-total-iterations` erreicht; Werte wie bei `not-converged`, ein vorher fertiges `hybrid`-Ergebnis wird zurückgegeben |
 | `cancelled` | vom aufrufenden Programm abgebrochen (nur Bibliothek, Funktionen `…_cancellable`) |
 | `failed` | Punkt endete mit einem Fehler (nur in Polaren) |
 
-Das ältere Feld `converged` ist bei den ersten drei Werten `true`.
+Das ältere Feld `converged` ist bei den ersten vier Werten `true`.
 
 | Stufe | Bedeutung |
 | :--- | :--- |
@@ -69,6 +70,7 @@ Das ältere Feld `converged` ist bei den ersten drei Werten `true`.
 | `start` | direkt am Punkt gestartet (`hybrid`-Grenzschicht, Mehrelement: lokaler Marsch) |
 | `zero-incidence` | α-Fortsetzung von 0° |
 | `reynolds` | Fortsetzung von einer größeren Reynoldszahl (nur unter 10⁶) |
+| `upwind-energy` | stromab gewichtete Energiegleichung (nur Einzelprofil) |
 | `weak-transition-shear` | halbierte Schubspannung am Umschlag |
 | `displacement-body` | Rückfall auf `hybrid` |
 
@@ -76,7 +78,8 @@ Versuche: `free` (Umschlag frei), `held-transition` (Umschlag anfangs festgehalt
 
 | Option | Wirkung |
 | :--- | :--- |
-| `--no-fallback` | nur Newton-Lösungen der verlangten Gleichungen; sonst `NaN` mit Status statt `hybrid`-Ergebnis oder veränderter Schließung |
+| `--no-fallback` | nur Newton-Lösungen der verlangten Gleichungen; sonst `NaN` mit Status statt `hybrid`-Ergebnis, veränderter Diskretisierung oder veränderter Schließung |
+| `--max-lift-closure` | empirische Schließung für den Höchstauftrieb von Einzelprofilen bei Re um 6·10⁶ (`TurbulentClosure::MaxLiftHighRe`); nicht für kleine Reynoldszahlen und nicht für Klappenprofile, siehe [Verifikation](validation.md#empirische-schließung-für-den-höchstauftrieb-option) |
 | `--max-newton-iterations N` | Newton-Iterationen je Versuch (Standard 60, mit festgehaltenem Umschlag 90; Mehrelement 120 / 150) |
 | `--max-total-iterations N` | Iterationen (Newton und `hybrid`) aller Versuche eines Punktes zusammen (Standard: unbegrenzt) |
 
