@@ -148,7 +148,10 @@ pub(crate) fn skin_friction(nd: &Node, turbulent_node: bool, re: f64) -> f64 {
             h: nd.h().max(1.05),
             ctau: nd.s1.max(1e-8),
             // The friction does not depend on it
-            g_b: turbulent::GB,
+            g_b: turbulent::LocusB {
+                b: turbulent::GB,
+                gain: 0.0,
+            },
         };
         let cf = turbulent::closure(&st, re, nd.ue).cf;
         cf.max(ble::laminar_closure(nd.h(), re * nd.ue * nd.theta).1)

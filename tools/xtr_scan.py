@@ -108,7 +108,8 @@ def main():
                 continue
             proc = subprocess.run([exe, "polar", "--format", "csv", "--dat", dat, "--re",
                                    str(re), "--alpha-start", str(a), "--alpha-end", str(a),
-                                   "--alpha-step", "1"], capture_output=True, text=True,
+                                   "--alpha-step", "1", "--published-closure"],
+                                  capture_output=True, text=True,
                                   env={**os.environ, "RUSTFOIL_NEWTON_FALLBACK": "1"})
             fallback = "not converged" in proc.stderr
             n_fallback += fallback

@@ -117,9 +117,18 @@ pub enum PolarType {
 /// Constants of the turbulent closure.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub enum TurbulentClosure {
-    /// The published constants (Drela & Giles 1987); reference is XFOIL output.
+    /// Aligned to wind-tunnel measurements of the lift through the stall (Re 0.7e6 to 12e6):
+    /// constant B of the G-beta locus rises with the strength of the wake component of the
+    /// velocity profile, i.e. with the Reynolds number based on momentum thickness. One
+    /// fitted constant; tables in `docs/validation.md`. **Single sections only**: in
+    /// multi-element computations the published constants are used instead, because with
+    /// this closure the only usable measurement (NLR 7301) stalls 4 deg too early.
     #[default]
-    Standard,
+    Measured,
+    /// The published constants (Drela & Giles 1987), for comparison with XFOIL output;
+    /// maximum lift some 15 % too high.
+    #[serde(alias = "Standard")]
+    Published,
     /// Empirical variant for the maximum lift of single sections at Reynolds numbers of
     /// several million: constant B of the G-beta locus 1.3 times the published value, fitted
     /// to the measured maximum lift of NACA 0012 (TM 4074) and NACA 4412 (Report 824) at
@@ -136,12 +145,14 @@ const G_B_MAX_LIFT: f64 = 1.3;
 
 impl TurbulentClosure {
     /// Constant B of the G-beta locus.
-    pub(crate) fn g_b(self) -> f64 {
-        let b = crate::study::current().g_b;
-        match self {
-            Self::Standard => b,
-            Self::MaxLiftHighRe => G_B_MAX_LIFT * b,
-        }
+    pub(crate) fn g_b(self) -> turbulent::LocusB {
+        let k = crate::study::current();
+        let (b, gain) = match self {
+            Self::Measured => (k.g_b, k.g_b_gain),
+            Self::Published => (k.g_b, 0.0),
+            Self::MaxLiftHighRe => (G_B_MAX_LIFT * k.g_b, 0.0),
+        };
+        turbulent::LocusB { b, gain }
     }
 }
 
@@ -209,12 +220,25 @@ impl Default for OperatingConditions {
             max_newton_iterations: None,
             max_total_iterations: None,
             forbid_fallback: false,
-            turbulent_closure: TurbulentClosure::Standard,
+            turbulent_closure: TurbulentClosure::default(),
         }
     }
 }
 
 impl OperatingConditions {
+    /// These conditions for a multi-element computation: `TurbulentClosure::Measured` is
+    /// aligned to single sections only and gives way to the published constants.
+    pub(crate) fn for_multi_element(&self) -> Self {
+        let turbulent_closure = match self.turbulent_closure {
+            TurbulentClosure::Measured => TurbulentClosure::Published,
+            other => other,
+        };
+        Self {
+            turbulent_closure,
+            ..*self
+        }
+    }
+
     /// Error if the conditions lie outside the range of the method.
     pub(crate) fn check(&self) -> Result<()> {
         if self.mode == SolverMode::Inviscid {
@@ -1024,7 +1048,7 @@ fn integrate_surface_bl(
     is_upper: bool,
     re: f64,
     n_crit: f64,
-    g_b: f64,
+    g_b: turbulent::LocusB,
     xtr_forced: f64,
     inverse: Option<InverseRegion<'_>>,
 ) -> SurfaceBoundaryLayer {

@@ -698,6 +698,7 @@ impl MultiPanelSolver {
     /// wakes of all elements). The solver should be built on a geometry repaneled with
     /// `MultiAirfoil::repanel_for_coupling`. Free or forced transition (`xtr_*` as x
     /// coordinates, applied to every element), polar type 1 only; `cond.mode` has no effect.
+    /// `TurbulentClosure::Measured` stands for the published constants here (see there).
     pub fn solve_viscous(
         &self,
         alpha_deg: f64,
@@ -724,6 +725,7 @@ impl MultiPanelSolver {
         cancel: Option<&AtomicBool>,
     ) -> Result<MultiViscousResult> {
         cond.check_viscous()?;
+        let cond = &cond.for_multi_element();
         let effort = Effort::new(cond, cancel);
         Ok(crate::newton::multi_point(self, alpha_deg, cond, None, &effort).0)
     }
@@ -755,6 +757,7 @@ impl MultiPanelSolver {
         cond: &OperatingConditions,
     ) -> Result<Vec<MultiViscousResult>> {
         cond.check_viscous()?;
+        let cond = &cond.for_multi_element();
         Ok(crate::newton::multi_branches(self, alpha_deg, cond))
     }
 
@@ -776,6 +779,7 @@ impl MultiPanelSolver {
         cancel: Option<&AtomicBool>,
     ) -> Result<Vec<MultiViscousResult>> {
         cond.check_viscous()?;
+        let cond = &cond.for_multi_element();
         let point = |alpha: f64, prev: Option<&_>| {
             crate::newton::multi_point(self, alpha, cond, prev, &Effort::new(cond, cancel))
         };
@@ -1188,6 +1192,8 @@ mod tests {
         let solver = MultiPanelSolver::new(geo.repanel_for_coupling(160).unwrap()).unwrap();
         let cond = OperatingConditions {
             reynolds: 1e6,
+            // A single section must use the closure of the multi-element computation
+            turbulent_closure: crate::TurbulentClosure::Published,
             ..Default::default()
         };
         let res = solver.solve_viscous(4.0, &cond).unwrap();

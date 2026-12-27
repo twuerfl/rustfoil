@@ -4,7 +4,7 @@
 //! output: maximum lift of five sections at Re 6e6, NACA 0012 of TM 4074, the 22 measured
 //! data sets in the attached range, and the four XFOIL polars at Re 1e6.
 //! `cargo run --release --features study --example closure_reference [A,B ...]` with factors
-//! on A and B (default: the table of `docs/validation.md`, about 15 min). The factor of
+//! on A and B of the published closure (default: the table of `docs/validation.md`, about 15 min). The factor of
 //! `TurbulentClosure::MaxLiftHighRe` was chosen from this output, with the two fit sections only.
 
 #[path = "common/measured.rs"]
@@ -14,16 +14,16 @@ use measured::{cases, deviations, rms};
 use rayon::prelude::*;
 use rustfoil::study::{self, Parameters};
 use rustfoil::{
-    MaxLiftSearch, MaxLiftStatus, OperatingConditions, PanelSolver, Polar, builtin_airfoil,
-    find_max_lift,
+    MaxLiftSearch, MaxLiftStatus, OperatingConditions, PanelSolver, Polar, TurbulentClosure,
+    builtin_airfoil, find_max_lift,
 };
 
 /// Section, forced transition, measured maximum lift (sources: `stall_set.rs`), in the order
 /// fit sections, sections held back, NACA 0009 (its stall may start at the leading edge).
 const CL_MAX: [(&str, f64, f64); 5] = [
     ("0012", 0.05, 1.61),
-    ("4412", 1.0, 1.67),
-    ("2412", 1.0, 1.66),
+    ("4412", 1.0, 1.64),
+    ("2412", 1.0, 1.67),
     ("4415", 1.0, 1.57),
     ("0009", 1.0, 1.32),
 ];
@@ -35,6 +35,7 @@ fn maximum_lift() -> String {
             let solver = PanelSolver::new(builtin_airfoil(naca, 160).unwrap()).unwrap();
             let cond = OperatingConditions {
                 reynolds: 6e6,
+                turbulent_closure: TurbulentClosure::Published,
                 xtr_upper: xtr,
                 xtr_lower: xtr,
                 ..Default::default()
@@ -61,6 +62,7 @@ fn maximum_lift() -> String {
 fn xfoil() -> String {
     let cond = OperatingConditions {
         reynolds: 1e6,
+        turbulent_closure: TurbulentClosure::Published,
         ..Default::default()
     };
     let d: Vec<[Vec<f64>; 3]> = ["0012", "2412", "4412", "23012"]
@@ -106,7 +108,7 @@ fn measurements() -> String {
     let cases = cases();
     let d: Vec<_> = cases
         .par_iter()
-        .map(|c| (c.name.as_str(), deviations(c)))
+        .map(|c| (c.name.as_str(), deviations(c, TurbulentClosure::Published)))
         .collect();
     let group = |name: &str, member: &dyn Fn(&str) -> bool| {
         let pick = |drag: bool| {

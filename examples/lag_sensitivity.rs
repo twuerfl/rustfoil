@@ -29,6 +29,7 @@ fn run() -> Vec<String> {
             let solver = PanelSolver::new(builtin_airfoil(naca, 160).unwrap()).unwrap();
             let cond = OperatingConditions {
                 reynolds: 6e6,
+                turbulent_closure: rustfoil::TurbulentClosure::Published,
                 xtr_upper: xtr,
                 xtr_lower: xtr,
                 ..Default::default()

@@ -22,6 +22,9 @@ use crate::study;
 pub(crate) const GA: f64 = 6.70;
 pub(crate) const GB: f64 = 0.75;
 pub(crate) const GC: f64 = 18.0;
+/// Gain of the constant B at high `Re_theta` in `TurbulentClosure::Measured`. The only fitted
+/// constant of that closure (`examples/stall_fit.rs`, group `fit`).
+pub(crate) const GB_GAIN: f64 = 0.35;
 pub(crate) const K_LAG: f64 = 5.6;
 
 /// Shape-factor limits.
@@ -42,7 +45,7 @@ pub(crate) struct TurbState {
     pub ctau: f64,
     /// Constant B of the G-beta locus in the closure of this state
     /// (`TurbulentClosure::g_b`).
-    pub g_b: f64,
+    pub g_b: LocusB,
 }
 
 /// Kinetic-energy shape factor `H*(H, Re_theta)`.
@@ -86,6 +89,34 @@ pub(crate) struct Closure {
     /// Boundary-layer thickness.
     pub delta: f64,
     pub us: f64,
+    /// Constant B of the G-beta locus at this state.
+    pub g_b: f64,
+}
+
+/// Constant B of the G-beta locus, `b (1 + gain w(Re_theta))` with the relative strength `w` of
+/// the wake component (`wake_strength`); `gain = 0` for the published constant.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct LocusB {
+    pub b: f64,
+    pub gain: f64,
+}
+
+impl LocusB {
+    fn at(self, re_theta: f64) -> f64 {
+        if self.gain == 0.0 {
+            return self.b;
+        }
+        self.b * (1.0 + self.gain * wake_strength(re_theta))
+    }
+}
+
+/// Strength of the wake component of the turbulent velocity profile (Coles' parameter Pi)
+/// relative to its value at high Reynolds numbers: 0 up to `Re_theta = 425`, 0.64 at 2000,
+/// 0.94 at 6000. Form of Cebeci & Smith with the constants of Hasan, Larsson, Pirozzoli &
+/// Pecnik (arXiv 2307.02199, eq. 5), fitted there to DNS at zero pressure gradient.
+pub(crate) fn wake_strength(re_theta: f64) -> f64 {
+    let z = (re_theta / 425.0 - 1.0).max(0.0);
+    1.0 - (-0.243 * z.sqrt() - 0.15 * z).exp()
 }
 
 pub(crate) fn closure(st: &TurbState, re: f64, ue: f64) -> Closure {
@@ -95,11 +126,12 @@ pub(crate) fn closure(st: &TurbState, re: f64, ue: f64) -> Closure {
     let hs = hstar(h, rt);
     let hs_h = hstar_slope(h, rt);
     let cf = cf(h, rt);
+    let g_b = st.g_b.at(rt);
     // Normalized wall slip velocity
-    let us = (0.5 * hs * (1.0 - (h - 1.0) / (st.g_b * h))).clamp(0.0, 0.98);
+    let us = (0.5 * hs * (1.0 - (h - 1.0) / (g_b * h))).clamp(0.0, 0.98);
     let di = (cf * us + 2.0 * st.ctau * (0.995 - us) + 0.30 * (0.995 - us).powi(2) / rt) / hs;
     let hkc = (h - 1.0 - k.g_c / rt).max(0.01);
-    let ctcon = 0.5 / (k.g_a * k.g_a * st.g_b);
+    let ctcon = 0.5 / (k.g_a * k.g_a * g_b);
     let cq = (ctcon * hs * (h - 1.0) * hkc * hkc / ((1.0 - us).max(0.01) * h * h * h)).sqrt();
     let dstar = h * st.theta;
     let delta = ((3.15 + 1.72 / (h - 1.0).max(0.05)) * st.theta + dstar).min(12.0 * st.theta);
@@ -111,11 +143,12 @@ pub(crate) fn closure(st: &TurbState, re: f64, ue: f64) -> Closure {
         cq,
         delta,
         us,
+        g_b,
     }
 }
 
 /// Shear-stress coefficient at transition (fraction of the equilibrium value).
-pub(crate) fn ctau_at_transition(theta: f64, h: f64, re: f64, ue: f64, g_b: f64) -> f64 {
+pub(crate) fn ctau_at_transition(theta: f64, h: f64, re: f64, ue: f64, g_b: LocusB) -> f64 {
     let st = TurbState {
         theta,
         h,
@@ -134,7 +167,7 @@ pub(crate) fn lag_rate(st: &TurbState, c: &Closure, dlnue: f64) -> f64 {
     let eq = ((st.h - 1.0) / (par.g_a * st.h)).powi(2);
     let dstar = st.h * st.theta;
     st.ctau / c.delta * k * (c.cq - st.ctau.sqrt())
-        + 2.0 * st.ctau * ((0.5 * c.cf - eq) / (st.g_b * dstar) - dlnue)
+        + 2.0 * st.ctau * ((0.5 * c.cf - eq) / (c.g_b * dstar) - dlnue)
 }
 
 /// Largest sub-step for the explicit integration: changes per sub-step are limited to
@@ -218,6 +251,17 @@ pub(crate) fn step_inverse(st: &mut TurbState, ue: &mut f64, re: f64, d_slope: f
 mod tests {
     use super::*;
 
+    const PUBLISHED: LocusB = LocusB { b: GB, gain: 0.0 };
+
+    #[test]
+    fn wake_strength_from_zero_to_one() {
+        assert_eq!(wake_strength(200.0), 0.0);
+        assert_eq!(wake_strength(425.0), 0.0);
+        assert!((wake_strength(2000.0) - 0.64).abs() < 0.01);
+        assert!((wake_strength(6000.0) - 0.94).abs() < 0.01);
+        assert!(wake_strength(1e5) > 0.999);
+    }
+
     #[test]
     fn flat_plate_turbulent_growth() {
         // Zero pressure gradient, Re = 1e6: H should settle near 1.4 and Cf near the
@@ -227,9 +271,9 @@ mod tests {
             theta: 2e-4,
             h: 1.6,
             ctau: 0.0,
-            g_b: GB,
+            g_b: PUBLISHED,
         };
-        st.ctau = ctau_at_transition(st.theta, st.h, re, 1.0, GB);
+        st.ctau = ctau_at_transition(st.theta, st.h, re, 1.0, PUBLISHED);
         let ds = 1e-3;
         for _ in 0..450 {
             step_direct(&mut st, re, 1.0, 0.0, ds);
@@ -247,7 +291,7 @@ mod tests {
             theta: 1e-3,
             h: 1.45,
             ctau: 0.01,
-            g_b: GB,
+            g_b: PUBLISHED,
         };
         let (mut a, mut b) = (st0, st0);
         let mut ue = 1.0;

@@ -27,6 +27,9 @@ pub struct Parameters {
     /// Share of the upwind weighting of the energy equation in all points (0: only in its
     /// stage of the cascade).
     pub energy_upwind: f64,
+    /// Gain of the constant B with the strength of the wake component in
+    /// `TurbulentClosure::Measured`.
+    pub g_b_gain: f64,
 }
 
 impl Parameters {
@@ -40,6 +43,7 @@ impl Parameters {
         wake_length: interaction::WAKE_LENGTH,
         wake_node_factor: 1.0,
         energy_upwind: 0.0,
+        g_b_gain: turbulent::GB_GAIN,
     };
 }
 
@@ -64,7 +68,7 @@ mod variable {
         AtomicU64::new(v.to_bits())
     }
 
-    static VALUES: [AtomicU64; 8] = {
+    static VALUES: [AtomicU64; 9] = {
         let p = Parameters::ACTUAL;
         [
             bits(p.g_a),
@@ -75,6 +79,7 @@ mod variable {
             bits(p.wake_length),
             bits(p.wake_node_factor),
             bits(p.energy_upwind),
+            bits(p.g_b_gain),
         ]
     };
 
@@ -89,6 +94,7 @@ mod variable {
             p.wake_length,
             p.wake_node_factor,
             p.energy_upwind,
+            p.g_b_gain,
         ];
         for (v, n) in VALUES.iter().zip(new) {
             v.store(n.to_bits(), Relaxed);
@@ -107,6 +113,7 @@ mod variable {
             wake_length: v(5),
             wake_node_factor: v(6),
             energy_upwind: v(7),
+            g_b_gain: v(8),
         }
     }
 }

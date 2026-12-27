@@ -1,5 +1,7 @@
 # Verifikation
 
+> **Schließung:** Standard für Einzelprofile ist seit 27.12.2026 `TurbulentClosure::Measured`. Zahlen und Tabellen dieser Seite gelten für die veröffentlichten Konstanten (`Published`), außer im [Abschnitt zum neuen Standard](#standard-seit-27122026-an-messungen-angepasst-turbulentclosuremeasured).
+
 [← README](../README.md) · [Verfahren](methods.md) · [CLI](cli.md) · [Grenzen](limitations.md) · [Hilfsskripte](tools.md)
 
 ```bash
@@ -16,7 +18,7 @@ cargo test --release
 | `tests/measured_regression.rs` | 22 Windkanal-Messreihen (siehe unten): RMS ΔCL bei gleichem α und ΔCD bei gleichem CL je Messreihe |
 | `tests/multi_element.rs` | Reibungsfreies Mehrelement-Verfahren gegen die exakte Zwei-Element-Lösung von Williams (ARC R&M 3717, 1973): CL je Element und Cp |
 | `src/multi.rs` (Modultests `viscous_*`) | Viskose Mehrelement-Kopplung: weit entfernte Elemente gegen das Einzelprofil, Tandem bei 160/240/320 Panels, Spaltklappe 10° (Konvergenz, CL unter dem reibungsfreien Wert) |
-| `tests/max_lift.rs` | Suche nach dem Höchstauftrieb gegen Polaren in 0,25°-Schritten; dokumentierter Höchstauftrieb bei Re = 6·10⁶, Standard und empirische Schließung; Stufe `upwind-energy` gegen 320 Panels; NLF(1)-0215F aufrecht gegen gespiegelt |
+| `tests/max_lift.rs` | Suche nach dem Höchstauftrieb gegen Polaren in 0,25°-Schritten; Höchstauftrieb des Standards gegen Messungen; dokumentierter Höchstauftrieb bei Re = 6·10⁶ mit veröffentlichten Konstanten und empirischer Schließung; Stufe `upwind-energy` gegen 320 Panels; NLF(1)-0215F aufrecht gegen gespiegelt |
 | `tests/multi_measured.rs` | NLR 7301 mit Klappe gegen Messung (CL, CM, Cp); Widerspruch zwischen Geometrie und Messung beim GA(W)-1; Auftrieb über dem reibungsfreien Wert |
 | `tests/trailing_edge.rs` | Intern geöffnete scharfe Hinterkante gegen ein bereits glatt geöffnetes Profil (Cl auf 1 %) |
 | `tests/mesh_independence.rs` | Grobe UIUC-Koordinaten (GA(W)-1, GU25, NLF(1)-0215F u. a.): Cl mit 160 und 240 Panels innerhalb 3 %, viskoser Auftriebsverlust nie negativ |
@@ -72,14 +74,14 @@ Beide Codes weichen ähnlich stark und meist in dieselbe Richtung ab: bei UIUC l
 
 ## Höchstauftrieb bei Re = 6·10⁶
 
-`cargo run --release --example stall_set`. NACA 0012: Ladson (NASA TM 4074) mit Stolperband bei 5 %, Rechnung mit demselben Umschlag. Die übrigen Messwerte sind Einzelwerte für glatte Profile mit freiem Umschlag, **aus den Diagrammen von NACA Report 824 abgelesen**; sie sind aus `rustfoil-recommendations.md` übernommen. **Am Bericht nachgelesen** ([Werte und Quellen](../tests/data/stall/README.md)): NACA 0009, 2412 und 4415 stimmen auf 0,01; bei NACA 4412 sind es 1,64 statt 1,67 (1,67 gehört zu Re = 9·10⁶). Die Tabellen dieses Abschnitts rechnen noch mit 1,67; mit 1,64 liegt die Rechnung dort knapp 2 Punkte höher über der Messung.
+`cargo run --release --example stall_set published`. NACA 0012: Ladson (NASA TM 4074) mit Stolperband bei 5 %, Rechnung mit demselben Umschlag. Die übrigen Messwerte sind Einzelwerte für glatte Profile mit freiem Umschlag, **aus den Diagrammen von NACA Report 824 abgelesen**; sie sind aus `rustfoil-recommendations.md` übernommen. **Am Bericht nachgelesen** ([Werte und Quellen](../tests/data/stall/README.md)): NACA 0009, 2412 und 4415 stimmen auf 0,01; bei NACA 4412 sind es 1,64 statt 1,67 (1,67 gehört zu Re = 9·10⁶). Die Tabelle verwendet die nachgelesenen Werte und `stall_set published`.
 
 | Profil | Umschlag, M | gemessen | 160 Panels | 240 Panels |
 | :--- | :--- | :---: | :---: | :---: |
 | NACA 0012 | 5 %, 0,15 | 1,61 bei 17,1° | 1,802 bei 18,0° (+12 %) | 1,836 bei 19,5° (+14 %) |
 | NACA 0012 | 5 %, 0 | 1,61 bei 17,1° | 1,743 bei 18,0° (+8 %) | 1,771 bei 19,5° (+10 %) |
-| NACA 2412 | frei, 0 | 1,66 | 1,836 bei 17,75° (+11 %) | 1,855 bei 19,0° (+12 %) |
-| NACA 4412 | frei, 0 | 1,67 | 1,902 bei 17,75° (+14 %) | 1,908 bei 18,75° (+14 %) |
+| NACA 2412 | frei, 0 | 1,67 | 1,836 bei 17,75° (+10 %) | 1,855 bei 19,0° (+11 %) |
+| NACA 4412 | frei, 0 | 1,64 | 1,902 bei 17,75° (+16 %) | 1,908 bei 18,75° (+16 %) |
 | NACA 4415 | frei, 0 | 1,57 | 1,871 bei 19,25° (+19 %) | 1,874 bei 19,0° (+19 %) |
 | NACA 0009 (getrennt zu sehen) | frei, 0 | 1,32 | 1,658 bei 16,5° (+26 %) | 1,617 bei 17,5° (+22 %) |
 
@@ -116,11 +118,57 @@ Was die Zahlen stützen und was sie ausschließen:
 - **Der gemessene Abriss ist von anderer Art**: Ladson verliert zwischen 17,1° und 18,0° 0,61 an Auftrieb; gerechnet wandert die Ablösung von der Hinterkante allmählich nach vorn, und CL fällt um 0,04 je Grad.
 - **NACA 0009** hat die größte Abweichung. Ein Abriss an der Vorderkante würde dazu passen; belegt ist er damit nicht. NACA 4415, das dickste Profil, liegt mit 19 % an zweiter Stelle, die Abweichung ist also keine reine Funktion der Dicke.
 
+### Standard seit 27.12.2026: an Messungen angepasst (`TurbulentClosure::Measured`)
+
+Entscheidung des Eigentümers: Maßstab der Konstanten sind Windkanalmessungen, nicht mehr XFOIL. Die veröffentlichten Konstanten bleiben als `TurbulentClosure::Published` (CLI `--published-closure`) für den Vergleich mit XFOIL. Alle übrigen Abschnitte dieser Seite (Vergleich mit XFOIL, Höchstauftrieb oben, Einfluss der Konstanten, Laminarprofil bei negativem Auftrieb, Mehrelement) sind mit den veröffentlichten Konstanten gerechnet.
+
+**Form.** Die Konstante B der G-β-Beziehung wächst mit der Stärke des Nachlaufanteils im turbulenten Geschwindigkeitsprofil (Coles-Parameter Π):
+
+$$B = 0{,}75\,(1 + 0{,}35\,w), \qquad w = 1 - \exp(-0{,}243\sqrt z - 0{,}15 z), \quad z = Re_\theta/425 - 1 \ (\ge 0)$$
+
+- **Begründung**: B wirkt über Gleitgeschwindigkeit und Gleichgewichts-Schubspannung auf den äußeren Teil der Grenzschicht. Dessen Nachlaufanteil fehlt bei kleinem $Re_\theta$ und ist erst bei einigen Tausend voll ausgebildet. In kurzen Ablöseblasen ($Re_\theta$ einige Hundert) bleibt es also beim alten Wert, in der dicken Schicht vor der Hinterkante gilt B ≈ 1,0. Das erklärt, **wo** eine Änderung wirken darf; dass sie B betrifft und wie groß sie ist, ist **angepasst, nicht hergeleitet**.
+- **Quelle von w**: Hasan, Larsson, Pirozzoli, Pecnik, arXiv 2307.02199, Gl. (5), nachgelesen (dort Π = 0,69·w, an DNS ohne Druckgradient angepasst; die Form geht laut diesem Aufsatz auf Cebeci und Smith 1974 zurück, dort nicht nachgelesen). Die Übertragung auf Strömung mit Druckanstieg ist eine Annahme.
+- **Eine freie Konstante** (0,35), nur an der Gruppe `fit` gewählt. RMS-Abweichung des Höchstauftriebs bei 0,30 / 0,35 / 0,40: ohne NACA 0009 5,3 / 4,9 / 5,0 % (Mittel +1,8 / +0,2 / −1,6 %), mit ihm 7,1 / 6,5 / 6,1 %. NACA 0009 wurde wie bisher getrennt gesehen; mit ihm wäre die Wahl 0,40. Bei Re unter 5·10⁵ wurden 0,35 und 0,40 ebenfalls gerechnet, bevor 0,35 endgültig feststand (Widerstand des E387 10,0 gegen 10,9 %). Die zurückgehaltenen Profile wurden erst mit der fertigen Form gerechnet.
+- **Verworfen**: B überall größer (× 1,3 und 1,4: am Höchstauftrieb gleich gut, aber Widerstand des E387 8 → 27 %); B abhängig vom Formfaktor (Umschlag um H = 2,0, Breite 0,3, Zuwachs 0,4; nur dieser eine Satz gerechnet: RMS 7,3 %, zwei Konstanten mehr); eine geglättete Wurzel bei $Re_\theta$ = 425 (Konvergenz nicht besser).
+
+`stall_fit`, 160 Panels; Mittel / RMS; „vorher“ = `Published`. ΔCL bei gleichem α und ΔCD bei gleichem CL im anliegenden Bereich (bis 2° vor dem gemessenen Maximum):
+
+| Gruppe | CL_max vorher | **CL_max jetzt** | ΔCL vorher | **jetzt** | ΔCD vorher | **jetzt** |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: |
+| `fit`, 34 Reihen, Re 0,7…12·10⁶ | +15,1 / 16,5 % | +1,5 / 6,5 % | 0,092 | 0,068 | −13,8 / 16,0 % | −13,3 / 15,2 % |
+| **`withheld`**, 29 Reihen | +13,4 / 14,4 % | **−0,7 / 4,6 %** | 0,082 | **0,053** | −16,7 / 21,9 % | **−11,1 / 19,6 %** |
+| – Re ≤ 1,5·10⁶ | +14,4 / 14,7 % | +1,0 / 1,8 % | 0,107 | 0,070 | −16,0 / 18,1 % | −13,6 / 14,5 % |
+| – Re 2…4·10⁶ | +14,1 / 15,1 % | +0,3 / 3,5 % | 0,071 | 0,035 | −18,4 / 23,5 % | −12,4 / 17,9 % |
+| – Re ab 5·10⁶ | +12,3 / 13,8 % | −2,3 / 6,1 % | 0,081 | 0,058 | −15,8 / 21,3 % | −10,0 / 21,1 % |
+| E387 LTPT, Re 10⁵…4,6·10⁵ | +8,8 / 8,8 % | −0,1 / 1,6 % | 0,043 | 0,037 | −4,3 / 8,0 % | −2,7 / **10,0 %** |
+| UIUC, Re 10⁵…5·10⁵ | – | – | 0,093 | 0,086 | −8,3 / 13,5 % | −7,1 / 13,9 % |
+| UIUC mit 5/10° Klappe | – | – | 0,167 | 0,157 | −15,6 / 20,0 % | −15,2 / 19,7 % |
+| NACA 0012, Re 6·10⁶ (Abbott, Ladson) | – | – | 0,051 | 0,036 | −8,3 / 9,3 % | −8,6 / 9,9 % |
+
+Punkte, deren gemessener Auftrieb über dem gerechneten Maximum liegt, haben keinen Widerstandswert und fehlen in ΔCD (`withheld` 185 → 181 Punkte, `measured/` 717 → 711).
+
+Je zurückgehaltenem Profil, CL_max (RMS über die Reynoldszahlen): 1410 19,0 → 6,5 %, 2412 11,3 → 3,0 %, 4415 17,7 → 3,3 %, 23015 12,8 → 3,5 %, GA(W)-1 12,3 → 6,0 %, NLF(1)-0215F 14,3 → 3,7 %, mit Klappe +10° 4,6 → 3,8 %, −10° +12,8 → −10,2 % (ein Punkt).
+
+Bei Re = 6·10⁶ (`stall_set`, 160 / 240 Panels): NACA 0012 mit Umschlag 5 % und M = 0,15 −0,5 / −0,7 % (bei 17,0 / 16,75°, gemessen 17,1°), 2412 −2,6 / −2,6 %, 4412 +1,8 / +2,1 %, 4415 +2,7 / +3,0 %, 0009 +15 / +14 %. Das Maximum hängt also kaum noch von der Panelzahl ab.
+
+**Was schlechter wird:**
+
+- **E387, Re = 2·10⁵: ΔCD 9 → 17 %**, und **SG6043, Re 1,5…3·10⁵: ΔCD 8…9 → 13…16 %** (alle Re: 9,9 → 14,2 %). Punktweise (Re 2·10⁵; SG6043 auch 1,5·10⁵) bleibt der Widerstand in anliegender Strömung gleich oder wird etwas besser; die Verschlechterung sitzt in den letzten Grad vor dem Höchstauftrieb (E387 bei 8°: +26 → +65 %), wo die Rechnung zu früh ablöst. Der Höchstauftrieb selbst wird dort besser (E387 1,33 → 1,25, gemessen 1,23).
+- **GA(W)-1 bei Re = 5,7 und 9,2·10⁶**: CL_max +5 → −8 %, ΔCL 0,06 → 0,08 und 0,01 → 0,11. Die Messwerte sind ohne die Kanalkorrektur von etwa 2 % angegeben.
+- **NLF(1)-0215F mit −10° Klappe**: CL_max +12,8 → −10,2 %, ΔCL 0,034 → 0,053. **NLF(1)-0215F bei negativem Auftrieb** (Re = 4,5·10⁶, 160 Panels): Newton-Lösungen enden bei −11° statt −13°.
+- NACA 0012 bei 6·10⁶, frei: ΔCD 10,7 → 11,8 %.
+- **Konvergenz**: Einzelpunkte ohne Rückfall (`forbid_fallback`, 21 Profile und Klappenprofile, Re 0,2 / 1 / 3 / 8·10⁶, −8…12°): 867 → 854 von 924, davon Klappen bei 2·10⁵ 98 → 90 von 121; Iterationen +8 %. Die Suche nach dem Höchstauftrieb braucht dagegen weniger Iterationen (`fit` 67000 → 32000, `withheld` 40000 → 31000). Laufzeiten sind auf einer stark belasteten Maschine nicht verlässlich gemessen; kein Hinweis auf eine Verlangsamung über die Iterationen hinaus.
+- NACA 2412 mit 15° Klappe, Re = 10⁶: Klappenwirksamkeit bei 0° nur 0,70; die Schranken in `tests/flap_verification.rs` sind dafür gelockert (0,70 → 0,65; Auftriebssprung 0,08 → 0,16).
+
+**Nicht behoben**: der Auftrieb in anliegender Strömung beim NACA 0012 (+5…7 % bei 4…10°), der um 10…15 % zu kleine Widerstand bei hohen Reynoldszahlen, der plötzliche Abriss und NACA 0009.
+
+**Mehrelement-Profile rechnen weiter mit den veröffentlichten Konstanten**, auch wenn `Measured` eingestellt ist. Mit der neuen Schließung sinkt beim NLR 7301 (240 Panels) der Überschuss bis 10° etwas (+0,09…+0,13 statt +0,10…+0,19), das Maximum liegt aber bei 2,95 und 10,1° statt 3,19 und 14,1° (`Published`: 3,26 bei 12,1°), bei 14,1° fehlen 0,41. Die Ursache ist nicht untersucht. Zwischen einem Einzelprofil und einem Mehrelement-Profil mit weit entfernten Elementen besteht damit ein Unterschied der Schließung.
+
 ### Empirische Schließung für den Höchstauftrieb (Option)
 
 `TurbulentClosure::MaxLiftHighRe` (CLI `--max-lift-closure`), **nicht der Standard**: Konstante B der G-β-Beziehung mal 1,3 (0,975 statt 0,75). Angepasst an zwei Profile (NACA 0012 und 4412; von den Faktoren 1,2 / 1,3 / 1,4 der mit der kleinsten mittleren Abweichung), NACA 2412 und 4415 zurückgehalten. Eine Herleitung oder veröffentlichte Beziehung dafür gibt es nicht; es ist eine Anpassung an Messungen. A statt B zu ändern scheidet aus: das senkt den Widerstand in anliegender Strömung, der bei Re = 6·10⁶ schon unter der Messung liegt.
 
-Höchstauftrieb bei Re = 6·10⁶, M = 0 (`stall_set`, `stall_set max-lift`):
+Höchstauftrieb bei Re = 6·10⁶, M = 0 (`stall_set published`, `stall_set max-lift`; „Standard“ in diesem Abschnitt = `Published`; gemessene Werte von 2412 und 4412 hier noch 1,66 und 1,67, richtig sind 1,67 und 1,64):
 
 | Profil | gemessen | Standard 160 / 240 Panels | Option 160 / 240 Panels | Rolle |
 | :--- | :---: | :---: | :---: | :--- |

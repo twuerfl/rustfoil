@@ -2,8 +2,8 @@
 
 //! Maximum lift at Re 6e6 against measurements, with the mode and the stage of the cascade
 //! behind every point near the maximum:
-//! `cargo run --release --example stall_set [max-lift] [panels ...]` (default 160 240);
-//! `max-lift`: with the empirical closure `TurbulentClosure::MaxLiftHighRe`.
+//! `cargo run --release --example stall_set [max-lift | published] [panels ...]` (default 160 240);
+//! `max-lift`, `published`: with the closure `TurbulentClosure::MaxLiftHighRe`, `Published`.
 //!
 //! NACA 0012: Ladson, NASA TM 4074, tripped at 5 % chord (`tests/data/measured/`), computed
 //! with the same transition. The other maxima are single numbers for smooth sections with
@@ -43,14 +43,14 @@ const CASES: [(&str, f64, f64, Option<f64>, &str); 7] = [
         "2412",
         1.0,
         0.0,
-        Some(1.66),
+        Some(1.67),
         "Report 824, read from a chart",
     ),
     (
         "4412",
         1.0,
         0.0,
-        Some(1.67),
+        Some(1.64),
         "Report 824, read from a chart",
     ),
     (
@@ -78,12 +78,13 @@ const LADSON: [(f64, f64); 11] = [
 ];
 
 fn main() {
-    let (option, panels): (Vec<String>, Vec<String>) =
-        std::env::args().skip(1).partition(|a| a == "max-lift");
-    let turbulent_closure = if option.is_empty() {
-        TurbulentClosure::Standard
-    } else {
-        TurbulentClosure::MaxLiftHighRe
+    let (option, panels): (Vec<String>, Vec<String>) = std::env::args()
+        .skip(1)
+        .partition(|a| a == "max-lift" || a == "published");
+    let turbulent_closure = match option.first().map(String::as_str) {
+        None => TurbulentClosure::default(),
+        Some("published") => TurbulentClosure::Published,
+        Some(_) => TurbulentClosure::MaxLiftHighRe,
     };
     let mut panels: Vec<usize> = panels.iter().map(|a| a.parse().unwrap()).collect();
     if panels.is_empty() {

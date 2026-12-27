@@ -1,5 +1,7 @@
 # Gemessene Auftriebskurven durch den Abriss
 
+**Stand:** `fit/` hat den Zuwachs 0,35 in `TurbulentClosure::Measured` bestimmt; `withheld/` ist damit einmal geprüft und für weitere Anpassungen kein unbekannter Prüfsatz mehr.
+
 Glatte Profile (freier Umschlag) und eine Reihe mit Rauigkeitsstreifen, Re = 0,7·10⁶ bis 12·10⁶. Zweck: die Konstanten der turbulenten Schließung an Messungen anpassen (Entscheidung des Eigentümers: Messung statt XFOIL) und das Ergebnis an Profilen prüfen, die nicht in die Anpassung eingehen.
 
 - `fit/`: zum Anpassen

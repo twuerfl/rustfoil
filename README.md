@@ -82,7 +82,7 @@ fn main() -> rustfoil::Result<()> {
 
 Details, weitere Fälle (Klappen, Ablöseblasen, Modus `hybrid`) und Datenquellen: [Verifikation](docs/validation.md).
 
-**Höchstauftrieb bei Re = 6·10⁶**: 8–19 % über der Messung (NACA 0012, 2412, 4412, 4415), also auf der unsicheren Seite. Die Option `--max-lift-closure` trifft ihn dort auf 5 %, ist aber empirisch und nur für Einzelprofile bei dieser Reynoldszahl geprüft ([Zahlen](docs/validation.md#empirische-schließung-für-den-höchstauftrieb-option)).
+**Höchstauftrieb**: Die turbulente Schließung ist an Messungen durch den Abriss angepasst (Re = 0,7…12·10⁶). An zurückgehaltenen Profilen weicht der Höchstauftrieb im Mittel um −0,7 % ab (RMS 4,6 %, größter Wert +11 %), mit den veröffentlichten Konstanten um +13 % (RMS 14 %). NACA 0009 bleibt 14–15 % zu hoch, der plötzliche Abriss fehlt, und kurz vor dem Höchstauftrieb ist der Widerstand bei Re um 2·10⁵ teils deutlich zu groß ([Zahlen und Verschlechterungen](docs/validation.md#standard-seit-27122026-an-messungen-angepasst-turbulentclosuremeasured)). Für den Vergleich mit XFOIL: `--published-closure`; die Tabelle oben ist damit gerechnet. Mehrelement-Profile verwenden weiter die veröffentlichten Konstanten.
 
 ## Dokumentation
 

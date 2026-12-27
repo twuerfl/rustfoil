@@ -44,3 +44,7 @@ required-features = ["study"]
 [[example]]
 name = "closure_reference"
 required-features = ["study"]
+
+[[example]]
+name = "stall_fit"
+required-features = ["study"]
