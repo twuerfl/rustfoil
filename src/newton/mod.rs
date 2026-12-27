@@ -150,6 +150,8 @@ struct System<'a> {
     uw: Vec<f64>,
     /// Reciprocal Courant number of the time terms in the Jacobian (0: Newton's method).
     inv_courant: f64,
+    /// Smallest admissible shape factor in the wake.
+    h_min_wake: f64,
 }
 
 impl<'a> System<'a> {

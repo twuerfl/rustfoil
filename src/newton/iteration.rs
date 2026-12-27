@@ -42,9 +42,12 @@ pub(super) const RLX_MIN: f64 = 0.02;
 /// Largest relative increase of theta, delta* and C_tau per step.
 const REL_UP: f64 = 2.0;
 
-/// Smallest admissible shape factor in the wake. The thin wake of a flap comes down to 1.009
-/// within the length of the main element's wake; a limit above that leaves no solution.
-const H_MIN_WAKE: f64 = 1.002;
+/// Smallest admissible shape factor in the wake of a single section.
+pub(super) const H_MIN_WAKE: f64 = 1.01;
+/// The same for multi-element sections: the thin wake of a flap comes down to 1.009 within the
+/// length of the main element's wake; a limit above that leaves no solution. Single sections do
+/// not need it and take more iterations with it.
+pub(super) const H_MIN_WAKE_MULTI: f64 = 1.002;
 
 impl System<'_> {
     /// Whether all boundary-layer states (except the similarity nodes) are physical: positive
@@ -78,7 +81,7 @@ impl System<'_> {
         for k in 1..self.nw {
             let r = NodeRef::Wake(k);
             let nd = self.node(r);
-            let m_min = H_MIN_WAKE * nd.ue.max(0.0) * nd.theta;
+            let m_min = self.h_min_wake * nd.ue.max(0.0) * nd.theta;
             if nd.m < m_min {
                 let b = self.base(r);
                 self.x[b + 2] = m_min;

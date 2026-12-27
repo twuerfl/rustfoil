@@ -11,7 +11,8 @@ use super::cascade::{
     CTAU_TR_WEAK, HOMOTOPY_STEPS, RE_CONT_FACTOR, RE_CONT_MIN, homotopy_params, re_continuation,
 };
 use super::iteration::{
-    CYCLE_DAMPING, CYCLE_TOL, FREEZE_MAX, MAX_NEWTON, NEWTON_TOL, RLX_MIN, TR_HALVINGS, attempt,
+    CYCLE_DAMPING, CYCLE_TOL, FREEZE_MAX, H_MIN_WAKE_MULTI, MAX_NEWTON, NEWTON_TOL, RLX_MIN,
+    TR_HALVINGS, attempt,
 };
 use super::result::{squire_young, surfaces};
 use super::*;
@@ -299,7 +300,8 @@ fn solve_multi(
     let mut systems = Vec::with_capacity(els.len());
     let (mut x_off, mut m_off) = (0, 0);
     for (e, inter) in els.iter().zip(inters) {
-        let s = System::new(e, inter, p, xtr, x_off, m_off);
+        let mut s = System::new(e, inter, p, xtr, x_off, m_off);
+        s.h_min_wake = H_MIN_WAKE_MULTI;
         x_off += s.dim();
         m_off += s.n_m();
         systems.push(s);

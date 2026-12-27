@@ -58,6 +58,7 @@ impl<'a> System<'a> {
             gamma: inter.gamma_inv.clone(),
             uw: inter.uw_inv.clone(),
             inv_courant: 0.0,
+            h_min_wake: iteration::H_MIN_WAKE,
             inter,
         }
     }

@@ -61,6 +61,10 @@ const SAMPLES: usize = 4000;
 /// Fewest panels between two corners.
 const MIN_PANELS: usize = 3;
 
+/// Shortest panel that the distance to another element demands [chords of the element]. Contours
+/// that touch or cross would otherwise ask for infinitely many panels.
+const SHORTEST_BY_GAP: f64 = 1e-4;
+
 /// Turning at one point, against both neighbours, from which it counts as a kink [deg].
 const KINK_TURN: f64 = 1.0;
 
@@ -251,7 +255,7 @@ fn pieces(e: &Airfoil, others: &[&[Point2D]], criteria: &PanelCriteria) -> Vec<P
             h.push(
                 by_turn
                     .min(criteria.longest * chord)
-                    .min(criteria.gap_share * gap),
+                    .min((criteria.gap_share * gap).max(SHORTEST_BY_GAP * chord)),
             );
         }
         let offset = e.s[w[0]];
@@ -303,6 +307,13 @@ fn apportion(shares: &[f64], total: usize) -> Vec<usize> {
         .iter()
         .map(|x| ((x * factor) as usize).max(MIN_PANELS))
         .collect();
+    // The least number per piece can exceed the total: taken from the longest pieces
+    while n.iter().sum::<usize>() > total {
+        match n.iter_mut().max() {
+            Some(most) if *most > MIN_PANELS => *most -= 1,
+            _ => break,
+        }
+    }
     let mut order: Vec<usize> = (0..n.len()).collect();
     order.sort_by(|&a, &b| {
         let rest = |i: usize| shares[i] * factor - n[i] as f64;
@@ -591,4 +602,46 @@ fn between(e: &Airfoil, a: f64, b: f64) -> impl Iterator<Item = Point2D> + '_ {
         .zip(&e.s)
         .filter(move |&(_, &s)| s > a + 1e-9 && s < b - 1e-9)
         .map(|(&p, _)| p)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn apportion_keeps_the_total_and_the_least_number() {
+        for (shares, total) in [
+            (vec![100.0, 0.1, 0.1, 0.1], 40),
+            (vec![3.0, 5.0, 8.0], 41),
+            (vec![1.0; 7], 40),
+        ] {
+            let n = apportion(&shares, total);
+            assert_eq!(n.iter().sum::<usize>(), total, "{n:?}");
+            assert!(n.iter().all(|&k| k >= MIN_PANELS));
+        }
+    }
+
+    /// Contours that touch in a point do not ask for infinitely many panels there.
+    #[test]
+    fn touching_contours_get_finite_panels() {
+        let wedge = |x: f64| -> Vec<Point2D> {
+            (0..=60)
+                .map(|i| {
+                    let t = std::f64::consts::TAU * i as f64 / 60.0;
+                    let c = 0.5 * (1.0 + t.cos());
+                    Point2D::new(x + c, 0.1 * t.sin() * (1.0 - c).sqrt())
+                })
+                .collect()
+        };
+        let g = MultiAirfoil::from_contours("touching", vec![wedge(0.0), wedge(1.0)]).unwrap();
+        let touch = g.elements[0].points[0];
+        assert!(distance(touch, &g.elements[1].points) < 1e-12);
+        let p = g.repanel_adapted(200, &PanelCriteria::default()).unwrap();
+        for e in &p.elements {
+            assert!(e.points.len() > 40);
+            for w in e.points.windows(2) {
+                assert!(w[0].dist(w[1]).is_finite() && w[0].dist(w[1]) > 0.0);
+            }
+        }
+    }
 }
