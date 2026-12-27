@@ -14,6 +14,7 @@ use crate::interaction::{
     trace_streamline, vortex_velocity_coeffs,
 };
 use crate::panel::{open_sharp_trailing_edge, source_panel_streamfunction, vortex_panel_influence};
+use crate::paneling::open_blunt_base;
 use crate::status::{Effort, SolutionInfo, nan_if_null};
 use faer::Mat;
 use faer::linalg::solvers::{PartialPivLu, Solve};
@@ -62,6 +63,7 @@ impl MultiAirfoil {
                 pts.reverse();
             }
             pts.dedup_by(|a, b| a.dist(*b) <= 1e-12);
+            open_blunt_base(&mut pts);
             elements.push(Airfoil::from_points_unchecked(
                 format!("{name} element {k}"),
                 pts,
@@ -980,7 +982,7 @@ fn te_bisector(e: &Airfoil) -> (f64, f64) {
     (bx / bn, by / bn)
 }
 
-fn segments_intersect(p1: Point2D, p2: Point2D, q1: Point2D, q2: Point2D) -> bool {
+pub(crate) fn segments_intersect(p1: Point2D, p2: Point2D, q1: Point2D, q2: Point2D) -> bool {
     let cross =
         |o: Point2D, a: Point2D, b: Point2D| (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x);
     let (d1, d2) = (cross(q1, q2, p1), cross(q1, q2, p2));

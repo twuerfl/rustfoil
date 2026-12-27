@@ -625,15 +625,15 @@ fn panel_bunching_function(eta: f64) -> f64 {
 }
 
 /// Natural cubic spline over arc-length `s` for smooth airfoil geometry resampling.
-struct ParametricSpline {
+pub(crate) struct ParametricSpline {
     s: Vec<f64>,
     x_spline: CubicSpline1D,
     y_spline: CubicSpline1D,
-    s_max: f64,
+    pub(crate) s_max: f64,
 }
 
 impl ParametricSpline {
-    fn new(points: &[Point2D]) -> Self {
+    pub(crate) fn new(points: &[Point2D]) -> Self {
         let n = points.len();
         let mut s = vec![0.0; n];
         let mut xs = vec![0.0; n];
@@ -655,7 +655,7 @@ impl ParametricSpline {
         }
     }
 
-    fn eval(&self, s_val: f64) -> Point2D {
+    pub(crate) fn eval(&self, s_val: f64) -> Point2D {
         let s_clamped = s_val.clamp(0.0, self.s_max);
         Point2D::new(
             self.x_spline.eval(&self.s, s_clamped),

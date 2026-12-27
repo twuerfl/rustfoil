@@ -22,6 +22,7 @@ pub mod max_lift;
 pub mod multi;
 mod newton;
 pub mod panel;
+mod paneling;
 pub mod polar;
 pub mod status;
 #[cfg(feature = "study")]
@@ -43,6 +44,7 @@ pub use max_lift::{
 };
 pub use multi::{MultiAirfoil, MultiInviscidSolution, MultiPanelSolver, MultiViscousResult};
 pub use panel::{InviscidSolution, PanelSolver};
+pub use paneling::{AccuratePaneling, ContourFault, ContourFinding, PanelCriteria};
 pub use polar::{Polar, PolarRow};
 pub use status::{CascadeStage, NewtonAttempt, PointStatus, SolutionInfo};
 

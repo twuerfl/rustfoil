@@ -3,7 +3,7 @@
 //! Flapped sections of the convergence benchmark (`examples/flap_benchmark.rs`,
 //! `tests/flap_benchmark.rs`): geometry, placement of the flap, small contour changes.
 
-use rustfoil::{Airfoil, MultiAirfoil, MultiPanelSolver, Point2D};
+use rustfoil::{Airfoil, MultiAirfoil, MultiPanelSolver, PanelCriteria, Point2D};
 
 /// Largest contour change of the benchmark [chords].
 pub const CONTOUR_CHANGE: f64 = 1e-4;
@@ -83,6 +83,12 @@ impl FlapCase {
     /// Contours at the flap deflection `deflection` [deg]; `seed` 0: as designed, else with a
     /// smooth change of at most `CONTOUR_CHANGE` that depends on the seed only.
     pub fn geometry(&self, deflection: f64, seed: u64) -> MultiAirfoil {
+        self.geometry_with_lip(deflection, seed, None)
+    }
+
+    /// As `geometry`, with the shroud of the Fowler cases at least `lip` thick. The gap is
+    /// measured from the lower corner of its end.
+    pub fn geometry_with_lip(&self, deflection: f64, seed: u64, lip: Option<f64>) -> MultiAirfoil {
         let mut contours = match self.shape {
             Shape::SimpleFlap { main } => {
                 let naca = |code: &str| Airfoil::naca4(code, 160, true).unwrap().points;
@@ -111,13 +117,17 @@ impl FlapCase {
             } => {
                 let geo =
                     MultiAirfoil::from_file(format!("tests/data/multi/flaps/{file}.dat")).unwrap();
-                let main = match cove {
+                let mut main = match cove {
                     Cove::Faired => geo.elements[0].clone(),
                     Cove::Recessed => geo.elements[1].clone(),
                     &Cove::Closed(at) => geo.elements[1].with_closed_cove(at).unwrap().unwrap(),
+                };
+                if let Some(t) = lip {
+                    main = main.with_thick_trailing_edge(t).unwrap();
                 }
-                .points;
-                let flap = place(&geo.elements[2].points, main[0], deflection, gap, overlap);
+                let main = main.points;
+                let end = main[main.len() - 1];
+                let flap = place(&geo.elements[2].points, end, deflection, gap, overlap);
                 vec![main, flap]
             }
         };
@@ -136,6 +146,23 @@ impl FlapCase {
     pub fn solver(&self, deflection: f64, seed: u64, panels: usize) -> MultiPanelSolver {
         let geo = self.geometry(deflection, seed);
         MultiPanelSolver::new(geo.repanel_for_coupling(panels).unwrap()).unwrap()
+    }
+
+    /// As `solver`, with the same number of panels placed by local criteria.
+    #[allow(dead_code)] // not every user of this file needs it
+    pub fn solver_adapted(
+        &self,
+        deflection: f64,
+        seed: u64,
+        panels: usize,
+        lip: Option<f64>,
+        criteria: &PanelCriteria,
+    ) -> MultiPanelSolver {
+        let designed = self.geometry(deflection, seed);
+        let old = designed.repanel_for_coupling(panels).unwrap();
+        let total = old.elements.iter().map(|e| e.points.len() - 1).sum();
+        let geo = self.geometry_with_lip(deflection, seed, lip);
+        MultiPanelSolver::new(geo.repanel_adapted(total, criteria).unwrap()).unwrap()
     }
 }
 

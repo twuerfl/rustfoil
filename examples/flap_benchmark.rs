@@ -1,9 +1,14 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! Convergence benchmark of flapped sections:
-//! `cargo run --release --example flap_benchmark [full | changes | quick] [case] [file.csv]`
+//! `cargo run --release --example flap_benchmark [full | changes | quick] [case | all] [file.csv | -]
+//! [edges | adapted | lip=0.002 | edges,lip=0.002]`
 //! `full`: designed contours, 5 to 40 deg, Re 1e6 to 9e6, 240 and 320 panels; `changes`:
 //! contour changes of 0.0001 chords at two Reynolds numbers, 240 panels; `quick`: a few points.
+//! Last argument: `edges` panels clustered at the edges (default), `adapted` the same number by
+//! local criteria; `lip=` least thickness of the shroud end, with the adapted paneling unless
+//! `edges` is given too; `effort=` iterations per point; `turn=`, `longest=`, `te=`, `corner=`,
+//! `gap=`, `growth=` single criteria.
 //! Prints the share of converged points and the stages; the points themselves go to the file.
 
 #[path = "common/flaps.rs"]
@@ -11,7 +16,9 @@ mod flaps;
 
 use flaps::{CASES, FlapCase};
 use rayon::prelude::*;
-use rustfoil::{MultiViscousResult, OperatingConditions, PointStatus};
+use rustfoil::{
+    MultiPanelSolver, MultiViscousResult, OperatingConditions, PanelCriteria, PointStatus,
+};
 use std::collections::BTreeMap;
 
 /// Largest number of iterations per point (a point that needs more counts as not converged).
@@ -59,6 +66,25 @@ fn runs(which: &str) -> Vec<Run> {
     out
 }
 
+/// Criteria of the paneling, single ones replaced by `name=value`.
+fn criteria(how: &str) -> PanelCriteria {
+    let mut c = PanelCriteria::default();
+    for (name, value) in how.split(',').filter_map(|t| t.split_once('=')) {
+        let value: f64 = value.parse().unwrap();
+        match name {
+            "turn" => c.turn_deg = value,
+            "longest" => c.longest = value,
+            "te" => c.trailing_edge = value,
+            "corner" => c.corner = value,
+            "gap" => c.gap_share = value,
+            "growth" => c.growth = value,
+            "lip" | "effort" => {}
+            _ => panic!("criterion {name}"),
+        }
+    }
+    c
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let which = args.first().map_or("quick", |s| s.as_str());
@@ -66,6 +92,17 @@ fn main() {
     if let Some(name) = args.get(1).filter(|s| *s != "all") {
         list.retain(|r| r.case.name == name);
     }
+    let how = args.get(3).map_or("edges", String::as_str);
+    let lip: Option<f64> = how
+        .split(',')
+        .find_map(|t| t.strip_prefix("lip="))
+        .map(|t| t.parse().unwrap());
+    let edges = how.split(',').any(|t| t == "edges");
+    let effort = how
+        .split(',')
+        .find_map(|t| t.strip_prefix("effort="))
+        .map_or(EFFORT, |t| t.parse().unwrap());
+    let criteria = criteria(how);
     let start = std::time::Instant::now();
     let results: Vec<(Run, Vec<MultiViscousResult>)> = list
         .into_par_iter()
@@ -73,14 +110,17 @@ fn main() {
         .map(|r| {
             let cond = OperatingConditions {
                 reynolds: r.reynolds,
-                max_total_iterations: Some(EFFORT),
+                max_total_iterations: Some(effort),
                 ..Default::default()
             };
-            let sweep = r
-                .case
-                .solver(r.deflection, r.seed, r.panels)
-                .sweep_viscous(&ALPHAS, &cond)
-                .unwrap();
+            let solver = if edges {
+                let geo = r.case.geometry_with_lip(r.deflection, r.seed, lip);
+                MultiPanelSolver::new(geo.repanel_for_coupling(r.panels).unwrap()).unwrap()
+            } else {
+                r.case
+                    .solver_adapted(r.deflection, r.seed, r.panels, lip, &criteria)
+            };
+            let sweep = solver.sweep_viscous(&ALPHAS, &cond).unwrap();
             (r, sweep)
         })
         .collect();
@@ -119,7 +159,7 @@ fn main() {
             *stages.entry(result).or_default() += 1;
         }
     }
-    if let Some(file) = args.get(2) {
+    if let Some(file) = args.get(2).filter(|f| *f != "-") {
         std::fs::write(file, csv).unwrap();
     }
     println!("{which}: converged + modified closure / points [iterations per point]");
