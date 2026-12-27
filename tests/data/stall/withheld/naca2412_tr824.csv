@@ -1,0 +1,42 @@
+# name: NACA 2412, smooth, Abbott, von Doenhoff and Stivers, NACA Report 824 (1945)
+# source: https://ntrs.nasa.gov/citations/19930090976 (public domain), chart on page 136; lift digitized, drag not read
+# geometry: naca 2412
+# xtr: 1.0 1.0
+# mach: 0.0
+# ncrit: 9
+# group: withheld
+# accuracy: reading: alpha 0.3 deg, cl 0.01
+# tunnel: Langley low-turbulence pressure tunnel, turbulence a few hundredths of 1 percent (Report 824, page 57); M not stated in the chart
+# surface: smooth, 24 in chord
+re,alpha,cl,cd
+3e+06,5.93,0.858,
+3e+06,7.98,1.053,
+3e+06,10.35,1.247,
+3e+06,12.40,1.397,
+3e+06,14.72,1.510,
+3e+06,15.78,1.590,
+3e+06,16.32,1.559,
+3e+06,16.87,1.499,
+3e+06,18.91,1.211,
+3e+06,20.99,1.141,
+6e+06,5.82,0.828,
+6e+06,7.97,1.045,
+6e+06,10.24,1.240,
+6e+06,12.46,1.403,
+6e+06,14.78,1.572,
+6e+06,15.92,1.628,
+6e+06,16.34,1.671,
+6e+06,18.17,1.672,
+6e+06,18.46,1.554,
+6e+06,19.07,1.409,
+6e+06,21.14,1.174,
+9e+06,5.95,0.831,
+9e+06,7.98,1.051,
+9e+06,10.35,1.247,
+9e+06,12.52,1.427,
+9e+06,14.82,1.572,
+9e+06,17.07,1.671,
+9e+06,17.46,1.551,
+9e+06,17.93,1.529,
+9e+06,19.05,1.516,
+9e+06,21.11,1.233,

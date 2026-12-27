@@ -537,5 +537,6 @@ Hinterkantenwerte (Massenerhaltung).
   - Höchstauftrieb: Konstanten A und B gegen Messungen und XFOIL (`closure_reference`, Tabelle in
     `docs/validation.md`). B × 1,3 trifft vier Profile bei Re 6·10⁶, auch die zwei zurückgehaltenen,
     verschlechtert aber den gemessenen Widerstand des E387 bei Re ≤ 4,6·10⁵ von 8 auf 27 %. Daher
-    nur als Option (`TurbulentClosure::MaxLiftHighRe`), Standard unverändert. A × 1,05 und 1,1
+    nur als Option (`TurbulentClosure::MaxLiftHighRe`), Standard unverändert (Stand
+    damals; heute `TurbulentClosure::Measured`, B abhängig von Re_θ, siehe `docs/validation.md`). A × 1,05 und 1,1
     verworfen (Widerstand bei Re 6·10⁶ weiter unter die Messung), ebenso A × 1,05 mit B × 1,2.

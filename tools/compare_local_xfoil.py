@@ -29,6 +29,7 @@ def rustfoil_polar(args, mode: str, alphas) -> dict:
            "--re", str(args.re), "--ncrit", str(args.ncrit), "--mode", mode,
            "--alpha-start", str(alphas[0]), "--alpha-end", str(alphas[-1]),
            "--alpha-step", str(args.alpha[2])]
+    cmd.append("--published-closure")  # the constants that belong to XFOIL
     cmd += ["--naca", args.naca] if args.naca else ["--dat", args.dat]
     if args.flap:
         cmd += ["--hinge-x", str(args.flap[0]), "--flap-deg", str(args.flap[1])]

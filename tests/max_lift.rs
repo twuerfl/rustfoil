@@ -95,8 +95,8 @@ fn documented_maximum_lift_at_re_6e6() {
     [
         ("0012", 0.05, 1.743, 18.0, 1.61),
         ("0009", 1.0, 1.658, 16.5, 1.32),
-        ("2412", 1.0, 1.836, 17.75, 1.66),
-        ("4412", 1.0, 1.902, 17.75, 1.67),
+        ("2412", 1.0, 1.836, 17.75, 1.67),
+        ("4412", 1.0, 1.902, 17.75, 1.64),
         ("4415", 1.0, 1.871, 19.25, 1.57),
     ]
     .par_iter()
@@ -104,6 +104,7 @@ fn documented_maximum_lift_at_re_6e6() {
         let c = OperatingConditions {
             xtr_upper: xtr,
             xtr_lower: xtr,
+            turbulent_closure: TurbulentClosure::Published,
             ..cond(6e6)
         };
         let found = find_max_lift(&solver(naca), &c, &MaxLiftSearch::default()).unwrap();
@@ -125,6 +126,37 @@ fn documented_maximum_lift_at_re_6e6() {
     });
 }
 
+/// The default closure against measured maxima (`tests/data/stall/`): NACA 4412 from the group
+/// its constant was fitted to, the others held back.
+#[test]
+fn default_closure_meets_the_measured_maximum() {
+    let deviation: Vec<f64> = [
+        ("4412", 1e6, 1.389),
+        ("4412", 6e6, 1.637),
+        ("2412", 6e6, 1.672),
+        ("4415", 1e6, 1.391),
+        ("4415", 6e6, 1.569),
+        ("23015", 6e6, 1.673),
+    ]
+    .par_iter()
+    .map(|&(naca, re, measured)| {
+        let found = find_max_lift(&solver(naca), &cond(re), &MaxLiftSearch::default()).unwrap();
+        let best = found.best.unwrap();
+        println!(
+            "NACA {naca}, Re {re:.1e}: {:.3} at {:.2} deg, {:+.1} %",
+            best.cl,
+            best.alpha_deg,
+            100.0 * (best.cl / measured - 1.0)
+        );
+        assert_eq!(found.status, MaxLiftStatus::Found, "{naca} {re}");
+        best.cl / measured - 1.0
+    })
+    .collect();
+    assert!(deviation.iter().all(|d| d.abs() < 0.10), "{deviation:?}");
+    let mean = deviation.iter().sum::<f64>() / deviation.len() as f64;
+    assert!(mean.abs() < 0.05, "{deviation:?}");
+}
+
 /// The empirical closure for the maximum lift (`TurbulentClosure::MaxLiftHighRe`): fitted to
 /// NACA 0012 and 4412, NACA 2412 and 4415 held back; 5 % on average and 10 % each are the
 /// target of the recommendation. NACA 0009 stays far off. In attached flow lift and drag
@@ -139,8 +171,8 @@ fn maximum_lift_with_the_empirical_closure() {
     };
     let deviation: Vec<f64> = [
         ("0012", 0.05, 1.61),
-        ("4412", 1.0, 1.67),
-        ("2412", 1.0, 1.66),
+        ("4412", 1.0, 1.64),
+        ("2412", 1.0, 1.67),
         ("4415", 1.0, 1.57),
     ]
     .par_iter()
@@ -159,7 +191,7 @@ fn maximum_lift_with_the_empirical_closure() {
 
     let at = |closure| solver("4412").solve_viscous(4.0, &c(1.0, closure)).unwrap();
     let (a, b) = (
-        at(TurbulentClosure::Standard),
+        at(TurbulentClosure::Published),
         at(TurbulentClosure::MaxLiftHighRe),
     );
     assert!(a.cl != b.cl);
@@ -231,21 +263,31 @@ fn inverted_laminar_section() {
         .map(|p| Point2D::new(p.x, -p.y))
         .collect();
     let inverted = Airfoil::from_points("inverted", mirror).unwrap();
-    let c = OperatingConditions {
+    let strict = |turbulent_closure| OperatingConditions {
         forbid_fallback: true,
+        turbulent_closure,
         ..cond(8e6)
     };
-    let a = Polar::sweep_alpha(&upright, &c, 4.0, -2.0, 2.0).unwrap();
-    let b = Polar::sweep_alpha(&inverted, &c, -4.0, 2.0, 2.0).unwrap();
-    for (p, q) in a.rows.iter().zip(&b.rows) {
-        assert!(
-            (p.cl + q.cl).abs() < 0.005,
-            "{}: {} {}",
-            p.alpha,
-            p.cl,
-            q.cl
-        );
+    // The default closure has no strict solution at -2 deg (`docs/validation.md`)
+    for (closure, last) in [
+        (TurbulentClosure::Published, -2.0),
+        (TurbulentClosure::default(), 0.0),
+    ] {
+        let c = strict(closure);
+        let a = Polar::sweep_alpha(&upright, &c, 4.0, last, 2.0).unwrap();
+        let b = Polar::sweep_alpha(&inverted, &c, -4.0, -last, 2.0).unwrap();
+        for (p, q) in a.rows.iter().zip(&b.rows) {
+            assert!(
+                (p.cl + q.cl).abs() < 0.005,
+                "{closure:?} {}: {} {}",
+                p.alpha,
+                p.cl,
+                q.cl
+            );
+        }
     }
+    // Documented with the published constants (`docs/validation.md`)
+    let c = strict(TurbulentClosure::Published);
     let s = PanelSolver::new(upright).unwrap();
     let end = find_max_lift(&s, &c, &MaxLiftSearch::minimum()).unwrap();
     let last = end.best.unwrap();
@@ -273,7 +315,12 @@ fn modified_closure_does_not_fake_an_extremum() {
         ..MaxLiftSearch::minimum()
     };
     let s = PanelSolver::new(foil).unwrap();
-    let m = find_max_lift(&s, &cond(4.5e6), &search).unwrap();
+    let c = OperatingConditions {
+        // Documented with the published constants (`docs/validation.md`)
+        turbulent_closure: TurbulentClosure::Published,
+        ..cond(4.5e6)
+    };
+    let m = find_max_lift(&s, &c, &search).unwrap();
     let best = m.best.unwrap();
     println!("{} at {}, {}", best.cl, best.alpha_deg, best.info);
     assert_eq!(m.status, MaxLiftStatus::RangeEnd);

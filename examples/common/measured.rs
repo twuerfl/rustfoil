@@ -4,7 +4,7 @@
 //! shared by `tests/measured_regression.rs` and `examples/closure_reference.rs`.
 
 use rayon::prelude::*;
-use rustfoil::{Airfoil, FlapSpec, OperatingConditions, Polar, builtin_airfoil};
+use rustfoil::{Airfoil, FlapSpec, OperatingConditions, Polar, TurbulentClosure, builtin_airfoil};
 use std::collections::HashMap;
 
 /// Step of the computed polars [deg].
@@ -49,7 +49,8 @@ fn read_case(path: &std::path::Path) -> Case {
 }
 
 /// Geometry as `rustfoil geometry ... --panels 240`, read back with 160 panels.
-fn geometry(meta: &HashMap<String, String>) -> Airfoil {
+pub fn geometry(case: &Case) -> Airfoil {
+    let meta = &case.meta;
     let geo: Vec<&str> = meta["geometry"].split_whitespace().collect();
     let mut foil = if geo[0] == "naca" {
         builtin_airfoil(geo[1], 240).unwrap()
@@ -140,9 +141,12 @@ fn predict(polar: &[(f64, f64, f64)], r: &Row) -> (Option<f64>, Option<f64>) {
     (cl_at, cd_at)
 }
 
-/// Deviations (lift, relative drag) of one data set.
-pub fn deviations(case: &Case) -> (Vec<f64>, Vec<f64>) {
-    let foil = geometry(&case.meta);
+/// Conditions of a data set at the Reynolds number `re`.
+pub fn conditions(
+    case: &Case,
+    re: f64,
+    turbulent_closure: TurbulentClosure,
+) -> OperatingConditions {
     let get = |k: &str, d: &str| {
         case.meta
             .get(k)
@@ -152,25 +156,44 @@ pub fn deviations(case: &Case) -> (Vec<f64>, Vec<f64>) {
             .collect::<Vec<_>>()
     };
     let xtr = get("xtr", "1 1");
+    OperatingConditions {
+        reynolds: re,
+        mach: get("mach", "0")[0],
+        n_crit: get("ncrit", "9")[0],
+        xtr_upper: xtr[0],
+        xtr_lower: xtr[1],
+        turbulent_closure,
+        ..Default::default()
+    }
+}
+
+/// Deviations of one data set at one Reynolds number.
+#[allow(dead_code)]
+pub struct Run {
+    pub re: f64,
+    /// Largest measured lift and its incidence.
+    pub max: Option<(f64, f64)>,
+    /// Points were measured at least 1 deg beyond the maximum.
+    pub beyond_max: bool,
+    pub dcl: Vec<f64>,
+    /// Relative.
+    pub dcd: Vec<f64>,
+}
+
+/// Deviations of one data set in the attached range, by Reynolds number.
+pub fn runs(case: &Case, closure: TurbulentClosure) -> Vec<Run> {
+    let foil = geometry(case);
     let rows = attached(&case.rows);
     let mut res: Vec<f64> = rows.iter().map(|r| r.re).collect();
     res.sort_by(f64::total_cmp);
     res.dedup();
-    let runs: Vec<(Vec<f64>, Vec<f64>)> = res
-        .par_iter()
+    res.par_iter()
         .map(|&re| {
             let run: Vec<&Row> = rows.iter().filter(|r| r.re == re).collect();
             let al: Vec<f64> = run.iter().filter_map(|r| r.alpha).collect();
             let lo = al.iter().copied().fold(-2.0_f64, f64::min);
             let hi = al.iter().copied().fold(8.0_f64, f64::max);
-            let cond = OperatingConditions {
-                reynolds: re,
-                mach: get("mach", "0")[0],
-                n_crit: get("ncrit", "9")[0],
-                xtr_upper: xtr[0],
-                xtr_lower: xtr[1],
-                ..Default::default()
-            };
+            let cond = conditions(case, re, closure);
             let a0 = (lo / STEP).floor() * STEP - STEP;
             let a1 = (hi / STEP).ceil() * STEP + STEP;
             let polar: Vec<(f64, f64, f64)> = Polar::sweep_alpha(&foil, &cond, a0, a1, STEP)
@@ -189,24 +212,50 @@ pub fn deviations(case: &Case) -> (Vec<f64>, Vec<f64>) {
                     dcd.push(c / m - 1.0);
                 }
             }
-            (dcl, dcd)
+            let max = case
+                .rows
+                .iter()
+                .filter(|r| r.re == re)
+                .filter_map(|r| Some((r.cl?, r.alpha?)))
+                .max_by(|a, b| a.0.total_cmp(&b.0));
+            let beyond_max = max.is_some_and(|(_, a)| {
+                case.rows
+                    .iter()
+                    .any(|r| r.re == re && r.cl.is_some() && r.alpha.is_some_and(|x| x >= a + 1.0))
+            });
+            Run {
+                re,
+                max,
+                beyond_max,
+                dcl,
+                dcd,
+            }
         })
-        .collect();
-    runs.into_iter()
-        .fold((Vec::new(), Vec::new()), |(mut a, mut b), (x, y)| {
-            a.extend(x);
-            b.extend(y);
-            (a, b)
-        })
+        .collect()
+}
+
+/// Deviations (lift, relative drag) of one data set, all Reynolds numbers together.
+#[allow(dead_code)]
+pub fn deviations(case: &Case, closure: TurbulentClosure) -> (Vec<f64>, Vec<f64>) {
+    let runs = runs(case, closure);
+    (
+        runs.iter().flat_map(|r| r.dcl.clone()).collect(),
+        runs.iter().flat_map(|r| r.dcd.clone()).collect(),
+    )
 }
 
 pub fn rms(v: &[f64]) -> f64 {
     (v.iter().map(|x| x * x).sum::<f64>() / v.len().max(1) as f64).sqrt()
 }
 
-/// All data sets, sorted by file name.
+/// All data sets of `tests/data/measured/`, sorted by file name.
 pub fn cases() -> Vec<Case> {
-    let mut paths: Vec<_> = std::fs::read_dir("tests/data/measured")
+    cases_in("tests/data/measured")
+}
+
+/// All data sets of a directory, sorted by file name.
+pub fn cases_in(dir: &str) -> Vec<Case> {
+    let mut paths: Vec<_> = std::fs::read_dir(dir)
         .unwrap()
         .map(|e| e.unwrap().path())
         .filter(|p| p.extension().is_some_and(|e| e == "csv"))

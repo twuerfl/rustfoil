@@ -42,6 +42,8 @@ fn reference(code: &str) -> Vec<RefRow> {
 #[test]
 fn compare_clean_polars_with_xfoil() {
     let cond = OperatingConditions {
+        // The reference is XFOIL output
+        turbulent_closure: rustfoil::TurbulentClosure::Published,
         reynolds: 1e6,
         ..Default::default()
     };

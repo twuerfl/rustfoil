@@ -40,6 +40,7 @@ fn main() {
         .par_iter()
         .map(|&(re, n)| {
             let cond = OperatingConditions {
+                turbulent_closure: rustfoil::TurbulentClosure::Published,
                 reynolds: re,
                 ..Default::default()
             };

@@ -73,6 +73,11 @@ struct SolutionLimits {
     /// million (not for low Reynolds numbers; default: the published constants)
     #[arg(long)]
     max_lift_closure: bool,
+
+    /// Turbulent closure with the published constants, for comparison with XFOIL (default:
+    /// constants aligned to wind-tunnel measurements)
+    #[arg(long, conflicts_with = "max_lift_closure")]
+    published_closure: bool,
 }
 
 impl SolutionLimits {
@@ -84,8 +89,10 @@ impl SolutionLimits {
             max_total_iterations: self.max_total_iterations,
             turbulent_closure: if self.max_lift_closure {
                 TurbulentClosure::MaxLiftHighRe
+            } else if self.published_closure {
+                TurbulentClosure::Published
             } else {
-                TurbulentClosure::Standard
+                TurbulentClosure::default()
             },
             ..Default::default()
         }

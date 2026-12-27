@@ -81,6 +81,8 @@ fn bubbles_match_xfoil() {
         .map(|r| {
             let solver = PanelSolver::new(geometry(&r.case)).unwrap();
             let cond = OperatingConditions {
+                // The reference is XFOIL output
+                turbulent_closure: rustfoil::TurbulentClosure::Published,
                 reynolds: r.re,
                 ..Default::default()
             };

@@ -67,7 +67,7 @@ pub(crate) struct Params {
     /// (`energy_weight`): 0 in the actual scheme, up to 1 in a stage of the cascade.
     pub energy_upwind: f64,
     /// Constant B of the G-beta locus (`TurbulentClosure::g_b`).
-    pub g_b: f64,
+    pub g_b: turbulent::LocusB,
 }
 
 impl Params {
@@ -79,7 +79,7 @@ impl Params {
             af_sep: AF_SEP,
             ctau_tr_factor: crate::study::current().ctau_tr_factor,
             energy_upwind: crate::study::current().energy_upwind,
-            g_b: TurbulentClosure::Standard.g_b(),
+            g_b: TurbulentClosure::Published.g_b(),
         }
     }
 }

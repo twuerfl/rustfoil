@@ -27,7 +27,8 @@ def main() -> None:
             print(f"NACA {code}: no reference, run tools/fetch_xfoil_reference.py first")
             continue
         ref_by_alpha = {round(r["Alpha"], 3): r for r in ref}
-        rows = rf.polar(code, args.re, args.alpha[0], args.alpha[1], args.step, "--mode", args.mode)
+        rows = rf.polar(code, args.re, args.alpha[0], args.alpha[1], args.step, "--mode", args.mode,
+                        "--published-closure")
 
         print(f"\nNACA {code}  Re {args.re:.0f}   (ref = XFOIL, Ncrit 9)")
         print("  alpha |  Cl ref     Cl |  Cd ref      Cd |  Cm ref      Cm | Xtr top ref/rf | conv")

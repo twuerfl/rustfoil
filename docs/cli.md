@@ -79,6 +79,7 @@ Versuche: `free` (Umschlag frei), `held-transition` (Umschlag anfangs festgehalt
 | Option | Wirkung |
 | :--- | :--- |
 | `--no-fallback` | nur Newton-Lösungen der verlangten Gleichungen; sonst `NaN` mit Status statt `hybrid`-Ergebnis, veränderter Diskretisierung oder veränderter Schließung |
+| `--published-closure` | veröffentlichte Konstanten der turbulenten Schließung (`TurbulentClosure::Published`), für den Vergleich mit XFOIL; Standard ist die an Messungen angepasste Schließung ([Verifikation](validation.md#standard-seit-27122026-an-messungen-angepasst-turbulentclosuremeasured)) |
 | `--max-lift-closure` | empirische Schließung für den Höchstauftrieb von Einzelprofilen bei Re um 6·10⁶ (`TurbulentClosure::MaxLiftHighRe`); nicht für kleine Reynoldszahlen und nicht für Klappenprofile, siehe [Verifikation](validation.md#empirische-schließung-für-den-höchstauftrieb-option) |
 | `--max-newton-iterations N` | Newton-Iterationen je Versuch (Standard 60, mit festgehaltenem Umschlag 90; Mehrelement 120 / 150) |
 | `--max-total-iterations N` | Iterationen (Newton und `hybrid`) aller Versuche eines Punktes zusammen (Standard: unbegrenzt) |
