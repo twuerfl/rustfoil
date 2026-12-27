@@ -1,0 +1,43 @@
+# name: NACA 0012, No. 80 grit at 5 % chord, Ladson, NASA TM 4074 (1988)
+# source: https://ntrs.nasa.gov/citations/19880019495 (public domain), table IX, page 19; the run at Re 5.95e6 of the same table is in tests/data/measured/naca0012_ladson.csv
+# geometry: naca 0012
+# xtr: 0.05 0.05
+# mach: 0.15
+# ncrit: 9
+# group: fit
+# accuracy: printed tables, checked against the printed l/d
+# tunnel: Langley low-turbulence pressure tunnel before its refurbishment; the report calls the turbulence level unknown and probably raised; corrections of about 2 percent applied
+# surface: carborundum strips on both surfaces
+re,alpha,cl,cd
+2e+06,-4.03,-0.4205,0.01006
+2e+06,-2.03,-0.2159,0.00973
+2e+06,0,-0.0037,0.00992
+2e+06,1.99,0.2060,0.00979
+2e+06,4.01,0.4187,0.01033
+2e+06,6.11,0.6374,0.01068
+2e+06,8.08,0.8214,0.01286
+2e+06,10.24,1.0261,0.01552
+2e+06,11.15,1.1118,0.01615
+2e+06,12.25,1.2013,0.01807
+2e+06,13.17,1.2654,0.01963
+2e+06,14.18,1.3308,0.02360
+2e+06,15.16,1.3748,0.02910
+2e+06,16.02,1.0732,0.22889
+2e+06,16.99,1.0919,0.24907
+3.99e+06,-4.03,-0.4319,0.00930
+3.99e+06,-2.08,-0.2279,0.00852
+3.99e+06,-0.05,-0.0118,0.00874
+3.99e+06,2.03,0.2105,0.00865
+3.99e+06,4.06,0.4300,0.00872
+3.99e+06,6.13,0.6498,0.00917
+3.99e+06,8.17,0.8631,0.01120
+3.99e+06,10.19,1.0643,0.01288
+3.99e+06,11.15,1.1559,0.01372
+3.99e+06,12.12,1.2413,0.01401
+3.99e+06,13.23,1.3349,0.01597
+3.99e+06,14.2,1.4103,0.01853
+3.99e+06,15.27,1.4818,0.02115
+3.99e+06,16.15,1.5287,0.02498
+3.99e+06,17.26,1.5692,0.03039
+3.99e+06,18.03,0.9899,0.25362
+3.99e+06,19.08,0.9033,0.28752

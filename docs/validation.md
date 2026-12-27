@@ -72,7 +72,7 @@ Beide Codes weichen ähnlich stark und meist in dieselbe Richtung ab: bei UIUC l
 
 ## Höchstauftrieb bei Re = 6·10⁶
 
-`cargo run --release --example stall_set`. NACA 0012: Ladson (NASA TM 4074) mit Stolperband bei 5 %, Rechnung mit demselben Umschlag. Die übrigen Messwerte sind Einzelwerte für glatte Profile mit freiem Umschlag, **aus den Diagrammen von NACA Report 824 abgelesen**; sie sind aus `rustfoil-recommendations.md` übernommen und hier nicht am Bericht nachgeprüft.
+`cargo run --release --example stall_set`. NACA 0012: Ladson (NASA TM 4074) mit Stolperband bei 5 %, Rechnung mit demselben Umschlag. Die übrigen Messwerte sind Einzelwerte für glatte Profile mit freiem Umschlag, **aus den Diagrammen von NACA Report 824 abgelesen**; sie sind aus `rustfoil-recommendations.md` übernommen. **Am Bericht nachgelesen** ([Werte und Quellen](../tests/data/stall/README.md)): NACA 0009, 2412 und 4415 stimmen auf 0,01; bei NACA 4412 sind es 1,64 statt 1,67 (1,67 gehört zu Re = 9·10⁶). Die Tabellen dieses Abschnitts rechnen noch mit 1,67; mit 1,64 liegt die Rechnung dort knapp 2 Punkte höher über der Messung.
 
 | Profil | Umschlag, M | gemessen | 160 Panels | 240 Panels |
 | :--- | :--- | :---: | :---: | :---: |

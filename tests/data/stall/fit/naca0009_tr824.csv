@@ -1,0 +1,46 @@
+# name: NACA 0009, smooth, Abbott, von Doenhoff and Stivers, NACA Report 824 (1945)
+# source: https://ntrs.nasa.gov/citations/19930090976 (public domain), chart on page 132; lift digitized, drag not read
+# geometry: naca 0009
+# xtr: 1.0 1.0
+# mach: 0.0
+# ncrit: 9
+# group: fit
+# accuracy: reading: alpha 0.15 deg, cl 0.01
+# tunnel: Langley low-turbulence pressure tunnel, turbulence a few hundredths of 1 percent (Report 824, page 57); M not stated in the chart
+# surface: smooth, 24 in chord
+re,alpha,cl,cd
+3e+06,1.16,0.110,
+3e+06,4.20,0.428,
+3e+06,5.10,0.546,
+3e+06,6.18,0.655,
+3e+06,7.29,0.787,
+3e+06,8.02,0.868,
+3e+06,10.16,1.070,
+3e+06,11.30,1.169,
+3e+06,12.22,1.242,
+3e+06,13.37,1.320,
+3e+06,13.24,0.872,
+3e+06,14.36,0.757,
+6e+06,0.19,0.000,
+6e+06,5.10,0.546,
+6e+06,6.22,0.657,
+6e+06,8.09,0.850,
+6e+06,10.16,1.102,
+6e+06,11.30,1.169,
+6e+06,13.38,1.321,
+6e+06,14.34,1.268,
+6e+06,15.41,1.209,
+6e+06,16.34,1.097,
+6e+06,17.55,1.048,
+9e+06,0.37,-0.000,
+9e+06,2.22,0.225,
+9e+06,3.26,0.331,
+9e+06,6.22,0.655,
+9e+06,8.33,0.910,
+9e+06,10.24,1.097,
+9e+06,11.20,1.198,
+9e+06,12.32,1.274,
+9e+06,13.39,1.317,
+9e+06,14.39,1.271,
+9e+06,15.38,1.192,
+9e+06,16.41,1.096,
