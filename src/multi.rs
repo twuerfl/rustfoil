@@ -468,8 +468,10 @@ impl MultiPanelSolver {
         let gamma_inv = self.gamma_inv(alpha_deg);
         let inv_2pi = 1.0 / (2.0 * PI);
 
-        // Every wake ends one element chord behind the rearmost trailing edge: the end of a
-        // wake acts as a sink and must not lie next to another element.
+        // Every wake ends one chord of the largest element behind the rearmost trailing edge:
+        // the end of a wake acts as a sink and must not lie next to another element, and behind
+        // a separated flap one flap chord is too short for the displacement to settle (the last
+        // node then takes up the rest of the change and has no solution).
         let te_mid = |k: usize| {
             let pts = &els[k].points;
             let n = pts.len();
@@ -479,13 +481,13 @@ impl MultiPanelSolver {
             )
         };
         let x_te_max = (0..k_el).map(|k| te_mid(k).x).fold(f64::MIN, f64::max);
+        let chord_max = els.iter().map(|e| chord_frame(e).2).fold(0.0, f64::max);
         let wakes: Vec<Wake> = (0..k_el)
             .map(|k| {
                 let pts = &els[k].points;
                 let n = pts.len();
                 let start = te_mid(k);
-                let length = x_te_max - start.x
-                    + crate::study::current().wake_length * chord_frame(&els[k]).2;
+                let length = x_te_max - start.x + crate::study::current().wake_length * chord_max;
                 let ds0 = 0.5 * (pts[0].dist(pts[1]) + pts[n - 2].dist(pts[n - 1]));
                 trace_streamline(start, self.te[k].bisector, ds0, n_wake[k], length, |p| {
                     self.field_velocity(p, alpha_deg, &gamma_inv)

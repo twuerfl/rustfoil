@@ -42,8 +42,9 @@ pub(super) const RLX_MIN: f64 = 0.02;
 /// Largest relative increase of theta, delta* and C_tau per step.
 const REL_UP: f64 = 2.0;
 
-/// Smallest admissible shape factor in the wake.
-const H_MIN_WAKE: f64 = 1.01;
+/// Smallest admissible shape factor in the wake. The thin wake of a flap comes down to 1.009
+/// within the length of the main element's wake; a limit above that leaves no solution.
+const H_MIN_WAKE: f64 = 1.002;
 
 impl System<'_> {
     /// Whether all boundary-layer states (except the similarity nodes) are physical: positive
