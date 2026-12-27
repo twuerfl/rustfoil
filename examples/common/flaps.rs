@@ -143,6 +143,7 @@ impl FlapCase {
     }
 
     /// Solver with `panels` per chord.
+    #[allow(dead_code)] // not every user of this file needs it
     pub fn solver(&self, deflection: f64, seed: u64, panels: usize) -> MultiPanelSolver {
         let geo = self.geometry(deflection, seed);
         MultiPanelSolver::new(geo.repanel_for_coupling(panels).unwrap()).unwrap()

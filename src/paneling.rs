@@ -228,7 +228,7 @@ fn pieces(e: &Airfoil, others: &[&[Point2D]], criteria: &PanelCriteria) -> Vec<P
         }
         let step = spline.s_max / m as f64;
         let widest = (criteria.longest * chord / step).ceil() as usize;
-        for i in 0..=m {
+        for (i, &at) in p.iter().enumerate() {
             // Shortest centred interval that turns by the allowed angle
             let (mut a, mut b) = (i, i);
             while b - a < widest && (direction[b] - direction[a]).abs() < criteria.turn_deg {
@@ -246,7 +246,7 @@ fn pieces(e: &Airfoil, others: &[&[Point2D]], criteria: &PanelCriteria) -> Vec<P
             };
             let gap = others
                 .iter()
-                .map(|o| distance(p[i], o))
+                .map(|o| distance(at, o))
                 .fold(f64::INFINITY, f64::min);
             h.push(
                 by_turn
