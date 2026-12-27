@@ -431,6 +431,49 @@ Hinterkantenwerte (Massenerhaltung).
     Iterationen: NLF Fowler 30 % 1 statt 3 + 1, NACA 4415 Fowler 30 % 3 statt 6 + 2 von je 8
     Punkten. Die fehlende Dicke ist also nicht die Ursache der fehlenden Lösungen.
 
+  Nachtrag 14 (Pseudozeit für abgelöste Klappen):
+  - Warum Newton scheitert, NACA 2412 + 0012-Klappe, 30°, Re 2,5·10⁶, 240 Panels, α = 4°: aus dem
+    Startmarsch und den quasi-simultanen Märschen werden die ersten Schritte auf wenige Prozent
+    begrenzt (Klappe oben, u_e-Änderung und Hinterkante), danach kehrt die Geschwindigkeit um und
+    das Residuum wächst auf 10⁷ und mehr. Verfolgung über den Klappenwinkel (nur
+    Newton, 240 Panels, Kanten): CL steigt bis 22° (2,17) und fällt dann, während die Klappe ablöst
+    (24°: 2,10); bei 25° wurde daneben eine zweite Lösung mit weitgehend anliegender Klappe
+    gefunden (2,29). Über 25,4° hinaus führt kein Schritt, auch nicht mit 0,06°. Ob der Ast dort
+    umkehrt, ist nicht geklärt. Bei 30° existiert eine Lösung mit abgelöster Klappe;
+    ein Newton-Start aus anliegender Strömung ist dafür zu weit weg.
+  - **Implizite Schritte in der Pseudozeit** (`Method::PseudoTime`): Zur Jacobi-Matrix kommen die
+    Zeitglieder der instationären Integralgleichungen (`bl_equations::time_jacobian`, eigene
+    Herleitung durch Integration der instationären Grenzschichtgleichungen über y): Impuls
+    ∂(u_e δ*)/∂t / u_e², kinetische Energie (∂[u_e²(δ* + θ)]/∂t − 2 u_e δ* ∂u_e/∂t) / u_e³, dazu n und ln C_τ
+    mit u_e getragen; örtlicher Zeitschritt C·Δs/u_e. Die Residuen bleiben die der stationären
+    Gleichungen, die Verdrängungswirkung bleibt voll. C beginnt bei 1 und wächst mit dem fallenden
+    Residuum (höchstens × 2 je Schritt, fällt höchstens auf 1/5, nie unter 1); ab 10⁵ entfallen die
+    Zeitglieder, und nur solche reinen Newton-Schritte können als konvergiert gelten. Auf dem Weg
+    durchläuft die Klappe Zustände mit H bis über 100.
+  - **Zwei Fehlerquellen am Nachlauf der Klappe**, ohne deren Behebung auch die Pseudozeit
+    nicht zum Ziel kam: (a) der Nachlauf endete eine Klappentiefe hinter der Hinterkante; hinter der
+    abgelösten Klappe ist die Verdrängung dort noch lange nicht abgeklungen, und der letzte Knoten
+    nahm den Rest auf (u_e 1,76, H an der Untergrenze). Jetzt enden alle Nachläufe eine Tiefe des
+    größten Elements hinter der letzten Hinterkante. (b) Die Untergrenze von H im Nachlauf war 1,01;
+    der dünne Nachlauf einer anliegenden Klappe kommt über diese Länge auf 1,009. Sie ist jetzt 1,002.
+    Ohne (b) kostete (a) 12 von 16 Punkten bei NLF + 0012-Klappe 10°.
+  - Kaskade: nach dem Schritt vom Nachbarpunkt und vor dessen Halbierung; sonst nach allen Wegen
+    zum vollen Gleichungssystem, vor der Homotopie; nicht in der letzten Stufe. Starts: Startmarsch, dann Marsch mit
+    begrenzter Verdrängung (H ≤ 2,6 laminar, 1,6 turbulent) und stromab gewichteter
+    Energiegleichung, deren Anteil 1 → 0,5 → 0 zurückgenommen wird (Glättung). Endet die
+    Rücknahme nicht bei 0, gilt der Punkt als nicht gelöst.
+  - Einstellungen, an 24 schwierigen Punkten nur mit einem Start geprüft (konvergiert; Nachlauf (a) mit
+    abgeänderten Knotenzahlen und Endbedingungen, also nur untereinander vergleichbar): kleinster C-Wert 0,05 / 1 / 3: 6 / 7 / 4; Anfang C = 0,3 / 5:
+    2 / 5; Wachstum höchstens 1,3: 1; schwächere Kopplung an das Residuum (Exponent 0,5): 3; mit
+    begrenztem Start und Glättung 8, davon drei Punkte, die der Startmarsch nicht löst. Kleine
+    Zeitschritte sind schlechter. Mögliche Erklärung, nicht nachgewiesen: in abgelöster Strömung
+    laufen Störungen auch stromauf, und die nach stromauf blickenden Intervallgleichungen dämpfen
+    sie nur bei großen Schritten. Größte Schrittzahl 300 statt 180: 40 statt 33 von 48 Punkten.
+  - Nicht versucht: Diffusion in Strömungsrichtung als Glättung.
+  - Nicht gelöst: 30-%-Fowler-Klappen bei 30 und 40°. Bei NACA 4415, 30°, liegt es an der Unterseite des
+    Hauptflügels in der Aussparung (Knoten 130–135 bei 240 Panels): lange laminare Blase mit H über
+    50, θ fällt gegen null, der Umschlag springt zwischen Intervallen.
+
   Im Bereich anliegender Strömung ist Newton genauer, bei hohen Anstellwinkeln schlechter
   (zu frühe Ablösung, nicht konvergierte Punkte), deshalb bleibt der bisherige Löser
   Standard. Offen: hohe Anstellwinkel; nicht konvergierte Punkte bei negativen Winkeln

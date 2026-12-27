@@ -43,6 +43,7 @@ Stand: 27.12.2026 (neue Rückfallstufe für Vorderkantenblasen, empirische Schli
    - Die NASA-Berichte sind gemeinfrei; AGARD AR-303: STO nennt Open Access, NTRS weist auf möglicherweise geschütztes Material hin.
    - Nicht beschafft: NLR mit 1,3 % Spalt, GA(W)-1 CD/CM, weitere GA(W)-1-Cp-Fälle, AGARD A2, NACA-Spaltklappen, 30P30N-Polare bei Re = 5·10⁶.
 7. ~~Panelverdichtung an den Ecken der Aussparungen~~ (erledigt: `repanel_adapted`, Option; 30P30N reibungsfrei 2,75 / 2,76 / 2,76 mit 220 / 312 / 410 Panels). Danach: Konvergenz von Profilen mit Aussparung (30P30N weiterhin an keinem geprüften Winkel, GA(W)-1 nur vereinzelt bei 0°); Ursache des Auftriebsüberschusses am Hauptflügel beim NLR 7301. Ein Modell konfluenter Grenzschichten ist aus den heutigen Zahlen nicht begründbar.
+   - Abgelöste Klappen (30, 40°): Schritte in der Pseudozeit und ein Klappennachlauf von der Länge des Hauptflügels, 14 → 40 von 48 Punkten ([Verifikation](docs/validation.md#konvergenz-von-klappenprofilen), Nachtrag 14). **Offen:** 30-%-Fowler-Klappen (laminare Blase in der Aussparung), GA(W)-1 und 30P30N; mehrere Lösungen bei NACA 2412 + 0012-Klappe 30°, Re = 4,5·10⁶.
 
 ### Einzelprofil (bekannt, akzeptiert)
 

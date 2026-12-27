@@ -74,7 +74,7 @@ Das ältere Feld `converged` ist bei den ersten vier Werten `true`.
 | `weak-transition-shear` | halbierte Schubspannung am Umschlag |
 | `displacement-body` | Rückfall auf `hybrid` |
 
-Versuche: `free` (Umschlag frei), `held-transition` (Umschlag anfangs festgehalten), `homotopy` (Fortsetzung in den Umschlagparametern).
+Versuche: `free` (Umschlag frei), `held-transition` (Umschlag anfangs festgehalten), `homotopy` (Fortsetzung in den Umschlagparametern), `pseudo-time` (Schritte in der Pseudozeit, die letzten reine Newton-Schritte; nur Mehrelement).
 
 | Option | Wirkung |
 | :--- | :--- |
