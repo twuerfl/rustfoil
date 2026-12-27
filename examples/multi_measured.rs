@@ -2,8 +2,10 @@
 
 //! Viscous (and inviscid) multi-element solution against the digitized wind-tunnel data of
 //! NLR 7301 with flap, GA(W)-1 with Fowler flap and 30P30N:
-//! `cargo run --release --example multi_measured [config 0-2 | all] [panels] [free]`
-//! (default all 240; `free`: free transition also for the tripped GA(W)-1).
+//! `cargo run --release --example multi_measured [config 0-2 | all] [panels]
+//! [free] [adapted] [closed]`
+//! (default all 240; `free`: free transition also for the tripped GA(W)-1;
+//! `adapted`: panels placed by local criteria; `closed`: also with the coves closed).
 //! Lift, moment and drag per measured angle, then pressures per element and surface.
 //! The moment reference point is documented for GA(W)-1 only.
 
@@ -15,8 +17,15 @@ use rayon::prelude::*;
 /// Largest number of iterations per point (a point that needs more counts as not converged).
 const EFFORT: usize = 3000;
 
-fn report(c: &Config, panels: usize, free: bool) -> String {
-    let solver = c.solver(panels);
+fn report(c: &Config, panels: usize, options: &[String]) -> String {
+    let has = |name: &str| options.iter().any(|o| o == name);
+    let free = has("free");
+    let closed = has("closed").then_some(0.5);
+    let solver = if has("adapted") || closed.is_some() {
+        c.solver_adapted(panels, closed)
+    } else {
+        c.solver(panels)
+    };
     let conditions = |re: f64| {
         let mut cond = c.conditions(re);
         cond.max_total_iterations = Some(EFFORT);
@@ -116,12 +125,12 @@ fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let config: Option<usize> = args.first().and_then(|a| a.parse().ok());
     let panels = args.get(1).map_or(240, |a| a.parse().unwrap());
-    let free = args.get(2).is_some_and(|a| a == "free");
+    let options = args.get(2..).unwrap_or_default();
     let out: Vec<String> = CONFIGS
         .par_iter()
         .enumerate()
         .filter(|(k, _)| config.is_none_or(|c| c == *k))
-        .map(|(_, c)| report(c, panels, free))
+        .map(|(_, c)| report(c, panels, options))
         .collect();
     for s in out {
         print!("{s}");

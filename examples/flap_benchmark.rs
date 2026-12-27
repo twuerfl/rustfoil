@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! Convergence benchmark of flapped sections:
-//! `cargo run --release --example flap_benchmark [full | changes | quick] [case | all] [file.csv | -]
+//! `cargo run --release --example flap_benchmark [full | changes | mesh | quick] [case | all] [file.csv | -]
 //! [edges | adapted | lip=0.002 | edges,lip=0.002]`
 //! `full`: designed contours, 5 to 40 deg, Re 1e6 to 9e6, 240 and 320 panels; `changes`:
-//! contour changes of 0.0001 chords at two Reynolds numbers, 240 panels; `quick`: a few points.
+//! contour changes of 0.0001 chords at two Reynolds numbers, 240 panels; `mesh`: 10 and
+//! 20 deg, one Reynolds number, 160 to 400 panels; `quick`: a few points.
 //! Last argument: `edges` panels clustered at the edges (default), `adapted` the same number by
 //! local criteria; `lip=` least thickness of the shroud end, with the adapted paneling unless
 //! `edges` is given too; `effort=` iterations per point; `turn=`, `longest=`, `te=`, `corner=`,
@@ -42,8 +43,9 @@ fn runs(which: &str) -> Vec<Run> {
             &[0],
         ),
         "changes" => (&[10.0, 20.0, 30.0], &[2.5e6, 4.5e6], &[240], &[0, 1, 2, 3]),
+        "mesh" => (&[10.0, 20.0], &[2.5e6], &[160, 240, 320, 400], &[0]),
         "quick" => (&[10.0, 20.0], &[2.5e6], &[240], &[0]),
-        _ => panic!("full, changes or quick"),
+        _ => panic!("full, changes, mesh or quick"),
     };
     let mut out = Vec::new();
     for case in &CASES {

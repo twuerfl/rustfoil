@@ -75,20 +75,22 @@ fn nlr7301_flap_against_measurements() {
     }
 }
 
-/// The coordinate file of GA(W)-1 with 20 deg flap does not belong to the measured pressures
-/// and lift: friction lowers the lift, but the measured one is 0.4 above the inviscid lift of
-/// the file (also with an independent panel method and with a faired cove), far more than
-/// the reading accuracy. If this fails because the data were corrected, evaluate the case.
+/// The coordinate file of GA(W)-1 with 20 deg flap fits the measured lift: friction takes 5 to
+/// 25 % of the inviscid lift. The file includes the blunt base of the flap in the closed contour;
+/// with the base taken as surface the inviscid lift was 1.38, below the measured 1.80.
 #[test]
-fn gaw1_flap_geometry_is_inconsistent_with_its_data() {
+fn gaw1_flap_geometry_fits_its_data() {
     let c = &CONFIGS[1];
     let mut geo = MultiAirfoil::from_file(format!("{}/{}", common::DIR, c.geometry)).unwrap();
     geo.ref_chord = 1.0;
     let solver = MultiPanelSolver::new(geo.repanel(480).unwrap()).unwrap();
-    let measured = c.polar().iter().find(|p| p.0 == 0.0).unwrap().1;
-    let inviscid = solver.solve_alpha(0.0, c.mach).cl;
-    assert!((inviscid - 1.38).abs() < 0.05, "{inviscid}");
-    assert!(measured > inviscid + 0.3);
+    for (alpha, expected) in [(0.0, 2.13), (10.0, 3.49)] {
+        let measured = c.polar().iter().find(|p| p.0 == alpha).unwrap().1;
+        let inviscid = solver.solve_alpha(alpha, 0.0).cl;
+        println!("alpha {alpha}: inviscid {inviscid:.3}, measured {measured:.3}");
+        assert!((inviscid - expected).abs() < 0.03, "{inviscid}");
+        assert!((0.75..0.95).contains(&(measured / inviscid)));
+    }
 }
 
 /// Lift above the inviscid value (NACA 2412 with a slotted 0.3c flap at 10 deg,

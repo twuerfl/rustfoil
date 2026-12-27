@@ -29,7 +29,21 @@ def load(path):
             elements.append([])
         else:
             elements[-1].append((float(t[0]), float(t[1])))
-    return [np.array(e) for e in elements if e]
+    return [open_base(np.array(e)) for e in elements if e]
+
+
+def open_base(points):
+    """Closed contour that includes a blunt base as its last segment: without the base, so that
+    the Kutta condition acts at both of its corners."""
+    a, b, c, d = points[-3], points[-2], points[0], points[1]
+    if np.hypot(*(points[-1] - c)) > 1e-9:
+        return points
+
+    def turn(u, v):
+        return np.degrees(abs(np.arctan2(u[0] * v[1] - u[1] * v[0], u @ v)))
+
+    blunt = turn(b - a, c - b) > 45 and 30 < turn(c - b, d - c) < 150
+    return points[:-1] if blunt else points
 
 
 def divide(points, m):

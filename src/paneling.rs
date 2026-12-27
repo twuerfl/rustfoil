@@ -37,7 +37,7 @@ impl Default for PanelCriteria {
     fn default() -> Self {
         Self {
             turn_deg: 6.0,
-            longest: 0.03,
+            longest: 0.02,
             trailing_edge: 0.006,
             corner: 0.002,
             gap_share: 0.5,

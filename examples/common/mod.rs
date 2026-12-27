@@ -4,7 +4,7 @@
 //! (`tests/data/multi/measured/`, see the README there), shared by the example
 //! `multi_measured` and the test `tests/multi_measured.rs`.
 
-use rustfoil::{MultiAirfoil, MultiPanelSolver, OperatingConditions, Point2D};
+use rustfoil::{MultiAirfoil, MultiPanelSolver, OperatingConditions, PanelCriteria, Point2D};
 
 pub const DIR: &str = "tests/data/multi/measured";
 
@@ -78,11 +78,31 @@ impl Config {
     /// Solver with `panels` per reference chord (retracted chord, 1 in the files); moment
     /// about its quarter chord.
     pub fn solver(&self, panels: usize) -> MultiPanelSolver {
+        MultiPanelSolver::new(self.contours().repanel_for_coupling(panels).unwrap()).unwrap()
+    }
+
+    /// As `solver`, with the same number of panels placed by local criteria and optionally the
+    /// coves closed with this reattachment point.
+    #[allow(dead_code)] // not every user of this file needs it
+    pub fn solver_adapted(&self, panels: usize, closed: Option<f64>) -> MultiPanelSolver {
+        let mut geo = self.contours();
+        let old = geo.repanel_for_coupling(panels).unwrap();
+        let total = old.elements.iter().map(|e| e.points.len() - 1).sum();
+        if let Some(reattachment) = closed {
+            geo = geo.with_closed_coves(reattachment).unwrap();
+        }
+        let geo = geo
+            .repanel_adapted(total, &PanelCriteria::default())
+            .unwrap();
+        MultiPanelSolver::new(geo).unwrap()
+    }
+
+    fn contours(&self) -> MultiAirfoil {
         let mut geo = MultiAirfoil::from_file(format!("{DIR}/{}", self.geometry)).unwrap();
         assert_eq!(geo.elements.len(), self.elements.len());
         geo.ref_chord = 1.0;
         geo.moment_ref = Point2D::new(0.25, 0.0);
-        MultiPanelSolver::new(geo.repanel_for_coupling(panels).unwrap()).unwrap()
+        geo
     }
 
     pub fn conditions(&self, reynolds: f64) -> OperatingConditions {
